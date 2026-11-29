@@ -27,4 +27,4 @@
 - [Upgrade confirmation](screenshots/upgrade-confirmation.png)
 - [Upgrade with new analyzer errors](screenshots/upgrade-needs-fixes.png)
 
-The screenshots are ready for PR review. No PR exists in this local closeout.
+The screenshots are linked in [Studio PR #1](https://github.com/Abdelrahman1atef/XEasyStudio/pull/1).

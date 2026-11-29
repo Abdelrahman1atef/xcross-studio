@@ -61,7 +61,7 @@ Order matters inside a phase. Each phase ships alone. Tests name their acceptanc
   **Done when** `protocol_schema_contract_test.dart` passes (AC-052-12).
 - [x] **T302** `ProjectHealthController`: offline job on the existing triggers; online job on "Check for updates" or
   the first open of the day. **Done when** the controller tests show that no online run happens on rebuild triggers.
-- [ ] **T303** Plugins tab: summary card, per-row chip and advice line, "View changelog". **Done when** widget tests
+- [x] **T303** Plugins tab: summary card, per-row chip and advice line, "View changelog". **Done when** widget tests
   cover ready, CocoaPods only, left out and unknown, and screenshots are attached to the PR.
 - [x] **T304** Attention items for `left_out` and upgradable warnings (spec 028 `AttentionList`). **Done when** a widget
   test shows the items on Overview and Project and none for info.
@@ -98,5 +98,5 @@ Order matters inside a phase. Each phase ships alone. Tests name their acceptanc
 - Studio passed 22 protocol, project, and licence tests. They cover refresh triggers, the four plugin states, attention items, upgrade preview, the upgrade result, Undo, and the flow for a free user.
 - The upgrade regression test runs the Dart analyzer and data-driven `dart fix` against a local package. It shows the new rename error, applies the fix explicitly, and checks the restored files.
 - T111 is recorded in [test-plan.md](test-plan.md). The spec permits unavailable host combinations to be recorded as not run.
-- T303 passed its widget checks. The [readiness screenshot](screenshots/readiness.png) is ready to attach when a PR exists. That attachment is the remaining checklist item.
+- T303 passed its widget checks. The screenshots are linked in [Studio PR #1](https://github.com/Abdelrahman1atef/XEasyStudio/pull/1).
 - Engine and Studio analysis exited successfully. See [test-plan.md](test-plan.md) for the wider suite failures and the list/shim regression found during review.

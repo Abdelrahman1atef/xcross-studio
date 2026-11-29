@@ -44,4 +44,4 @@ Work through these steps in order, preserving the existing uncommitted 051 files
 
 ## Closeout
 
-The local implementation and focused suites passed. The test plan lists the Windows Doctory run, unavailable hosts, and the wider suite results. T303's screenshot is saved locally. Attach it when the Studio PR exists.
+The implementation and focused suites passed. The test plan lists the Windows Doctory run, unavailable hosts, and the wider suite results. T303's screenshots are linked in [Studio PR #1](https://github.com/Abdelrahman1atef/XEasyStudio/pull/1).

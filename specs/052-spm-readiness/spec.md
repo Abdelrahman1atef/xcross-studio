@@ -1,6 +1,6 @@
 # Feature Specification: Swift Package Manager readiness check
 
-**Feature Branch**: `052-spm-readiness` | **Created**: 2026-11-26 | **Status**: Implemented and verified locally on 2026-11-29. Studio PR screenshot attachment remains open. Owner answers: Q1 upgrade button
+**Feature Branch**: `052-spm-readiness` | **Created**: 2026-11-26 | **Status**: Implementation complete. All 29 tasks are checked. Owner answers: Q1 upgrade button
 yes, with the rename/removal guard (plan §13); Q2 free for every user.
 
 **Files in this folder**
