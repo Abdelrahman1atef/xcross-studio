@@ -1,0 +1,14 @@
+name: readiness_matrix
+dependencies:
+  both_plugin: ^1.0.0
+  pod_only_plugin: ^1.0.0
+  manifest_only_plugin: ^1.0.0
+  shared_plugin: ^1.0.0
+  ffi_plugin: ^1.0.0
+  dart_only: ^1.0.0
+  federated_app: ^1.0.0
+  path_plugin:
+    path: ../path_plugin
+  git_plugin:
+    git:
+      url: https://example.invalid/git_plugin.git

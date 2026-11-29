@@ -128,7 +128,17 @@ List<PluginStatus> readPluginStatus(
   final result = <PluginStatus>[];
 
   final all = plugins.read(project);
-  final unknownByName = writer.unknownPodsOf(project, all);
+  final convertedPods = {
+    for (final pods in podPlan?.byPlugin.values ?? const <List<PlannedPod>>[])
+      for (final pod in pods)
+        if (pod.classification == 'converted')
+          pod.name.split('/').first: pod.version ?? '',
+  };
+  final unknownByName = writer.unknownPodsOf(
+    project,
+    all,
+    convertedPods: convertedPods,
+  );
   for (final plugin in all) {
     final root = paths.join(base, plugin.name);
     final version = plugin.version;
@@ -283,7 +293,9 @@ List<PluginStatus> readPluginStatus(
         ),
       );
     } else {
-      final unknown = unknownByName[plugin.name] ?? writer.unknownPods(plugin);
+      final unknown =
+          unknownByName[plugin.name] ??
+          writer.unknownPods(plugin, convertedPods: convertedPods);
       result.add(
         PluginStatus(
           name: plugin.name,

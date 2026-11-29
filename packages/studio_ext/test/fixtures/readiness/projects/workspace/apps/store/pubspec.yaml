@@ -1,0 +1,4 @@
+name: readiness_store
+resolution: workspace
+dependencies:
+  both_plugin: ^1.0.0

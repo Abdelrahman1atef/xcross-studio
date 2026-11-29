@@ -24,6 +24,8 @@ import 'package:studio_ext/shared/inspect/inspect_command.dart'; // studio:
 import 'package:studio_ext/shared/ios/ios_prepare.dart'; // studio: 032
 import 'package:studio_ext/shared/permissions/permissions_command.dart'; // studio: 027
 import 'package:studio_ext/shared/plugins/plugin_command.dart'; // studio: 006
+import 'package:studio_ext/shared/plugins/readiness/pub_dev_client.dart'; // studio: 052
+import 'package:studio_ext/shared/plugins/readiness/plugin_upgrade_command.dart'; // studio: 052
 import 'package:studio_ext/shared/pods/pod_converter_config.dart'; // studio: 046
 import 'package:studio_ext/shared/pods/pod_graph_planner.dart'; // studio: 046
 import 'package:studio_ext/shared/pods/pods_cdn.dart'; // studio: 046
@@ -71,6 +73,7 @@ import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_id.dart'; // studio: 016
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/project/pbx_project_reader.dart'; // studio: 016
+import 'package:xcross/src/shared/flutter/gen_snapshot/flutter_sdk_release.dart'; // studio: 052
 import 'package:xcross/src/shared/models/pack_result.dart'; // studio: 005
 import 'package:xcross/src/shared/runtime/version.dart'; // studio: engine identity
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart'; // studio: 016
@@ -314,6 +317,75 @@ abstract final class XcrossCli {
           enabledKinds: podConfig.kinds,
           skipped: podConfig.skipped,
         ),
+        environment: runtime.runner.effectiveEnvironment,
+        cacheRoot: runtime.host.paths.cacheRoot,
+        installedFlutterVersion: (projectRoot) async {
+          try {
+            final root = await physical.flutterRuntime.resolveFlutterRoot(
+              projectRoot: projectRoot,
+            );
+            return FlutterSdkReleaseReader(runtime.host).read(root).version;
+          } on Object {
+            return null;
+          }
+        },
+        pubDevClient: PubDevClient(
+          fileSystem: runtime.host.fileSystem,
+          paths: runtime.host.paths.context,
+          cacheRoot: runtime.host.paths.cacheRoot,
+          client: IOClient(
+            HttpClient()
+              ..findProxy = (url) => HttpClient.findProxyFromEnvironment(
+                url,
+                environment: runtime.runner.effectiveEnvironment,
+              ),
+          ),
+        ),
+        dartVersion: (projectRoot) async {
+          try {
+            final flutterRoot = await physical.flutterRuntime
+                .resolveFlutterRoot(projectRoot: projectRoot);
+            return FlutterSdkReleaseReader(
+              runtime.host,
+            ).read(flutterRoot).dartSdkVersion;
+          } on Object {
+            return null;
+          }
+        },
+        upgradeProcess:
+            (executable, arguments, {required workingDirectory}) async {
+              final paths = runtime.host.paths.context;
+              var selectedExecutable = executable;
+              if (executable == 'flutter' || executable == 'dart') {
+                final flutterRoot = await physical.flutterRuntime
+                    .resolveFlutterRoot(projectRoot: workingDirectory);
+                final windows = paths.separator == r'\';
+                selectedExecutable = executable == 'flutter'
+                    ? paths.join(
+                        flutterRoot,
+                        'bin',
+                        windows ? 'flutter.bat' : 'flutter',
+                      )
+                    : paths.join(
+                        flutterRoot,
+                        'bin',
+                        'cache',
+                        'dart-sdk',
+                        'bin',
+                        windows ? 'dart.exe' : 'dart',
+                      );
+              }
+              final result = await runtime.runner.run(
+                selectedExecutable,
+                arguments,
+                workingDirectory: workingDirectory,
+              );
+              return UpgradeProcessResult(
+                result.exitCode,
+                result.stdout,
+                result.stderr,
+              );
+            },
       ),
       // studio: 046 — `xcross pods report [<Pod>] [--json]`.
       PodsCommand(

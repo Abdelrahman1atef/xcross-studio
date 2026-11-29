@@ -1,0 +1,7 @@
+name: federated_ios
+version: 1.0.0
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: FederatedIosPlugin

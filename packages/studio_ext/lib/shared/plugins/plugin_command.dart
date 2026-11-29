@@ -9,6 +9,11 @@ import 'package:path/path.dart' as p;
 import 'package:studio_ext/shared/plugins/draft_ledger.dart'; // studio: 028
 import 'package:studio_ext/shared/plugins/permission_macros.dart'; // studio: 027
 import 'package:studio_ext/shared/plugins/plugin_status.dart'; // studio: 028
+import 'package:studio_ext/shared/plugins/readiness/pub_dev_client.dart'; // studio: 052
+import 'package:studio_ext/shared/plugins/readiness/plugin_readiness_command.dart'; // studio: 052
+import 'package:studio_ext/shared/plugins/readiness/plugin_upgrade_command.dart'; // studio: 052
+import 'package:studio_ext/shared/plugins/readiness/locked_plugin_resolver.dart'; // studio: 052
+import 'package:studio_ext/shared/plugins/readiness/plugin_verdict.dart'; // studio: 052
 import 'package:studio_ext/shared/pods/pod_graph_planner.dart'; // studio: 046
 import 'package:studio_ext/src/shared/plugins/package_swift_draft.dart';
 import 'package:studio_ext/src/shared/plugins/podspec.dart';
@@ -21,8 +26,38 @@ final class PluginCommand extends Command<void> {
     required void Function(String) write,
     String? home,
     PodGraphPlanner? podPlanner,
+    Map<String, String> environment = const {},
+    String? cacheRoot,
+    Future<String?> Function(String project)? installedFlutterVersion,
+    PubDevClient? pubDevClient,
+    Future<String?> Function(String project)? dartVersion,
+    UpgradeProcess? upgradeProcess,
   }) {
+    List<ProjectPlugin> fromLock(String project) => [
+      for (final package in LockedPluginResolver(
+        fileSystem: fileSystem,
+        paths: paths,
+        environment: environment,
+      ).resolve(project))
+        if (package.root != null)
+          if (declaresNativeIosPlugin(fileSystem, paths, package))
+            ProjectPlugin(
+              name: package.name,
+              root: package.root!,
+              platformDirectory: paths.join(
+                package.root!,
+                package.sharedDarwinSource ? 'darwin' : 'ios',
+              ),
+              version: package.version,
+            ),
+    ];
     final plugins = ProjectPlugins(fileSystem, paths);
+    final readinessPlugins = ProjectPlugins(
+      fileSystem,
+      paths,
+      fallback: fromLock,
+      preferFallback: true,
+    );
     addSubcommand(PluginListCommand(plugins: plugins, write: write));
     addSubcommand(PluginCheckCommand(plugins: plugins, write: write));
     // studio: 028
@@ -30,9 +65,61 @@ final class PluginCommand extends Command<void> {
       PluginStatusCommand(plugins: plugins, write: write, planner: podPlanner),
     );
     addSubcommand(PluginAckCommand(plugins: plugins, write: write));
+    PluginReadinessCommand readinessCommand(void Function(String) output) =>
+        PluginReadinessCommand(
+          fileSystem: fileSystem,
+          paths: paths,
+          write: output,
+          environment: environment,
+          cacheRoot: cacheRoot,
+          planPods: podPlanner == null
+              ? null
+              : (project, aliases) => podPlanner.plan(
+                  project,
+                  offline: true,
+                  resolvedPlugins: readinessPlugins.read(project),
+                  shippedPodAliases: aliases,
+                ),
+          installedFlutterVersion: installedFlutterVersion,
+          pubDevClient: pubDevClient,
+          dartVersion: dartVersion,
+          statusReader: (project, podPlan) =>
+              readPluginStatus(readinessPlugins, project, podPlan: podPlan),
+        );
+    addSubcommand(readinessCommand(write));
     addSubcommand(
       PluginShimCommand(plugins: plugins, write: write, home: home),
     );
+    if (upgradeProcess != null) {
+      addSubcommand(
+        PluginUpgradeCommand(
+          fileSystem: fileSystem,
+          paths: paths,
+          write: write,
+          runProcess: upgradeProcess,
+          readiness: (project, package) async {
+            final report = StringBuffer();
+            final runner = CommandRunner<void>(
+              'xcross',
+              'Read project readiness',
+            )..addCommand(readinessCommand(report.write));
+            await runner.run([
+              'readiness',
+              '--project',
+              project,
+              '--offline',
+              '--json',
+            ]);
+            final rows =
+                (jsonDecode(report.toString()) as Map)['plugins'] as List;
+            for (final row in rows.whereType<Map<String, Object?>>()) {
+              if (row['name'] == package) return row;
+            }
+            return null;
+          },
+        ),
+      );
+    }
   }
 
   @override
@@ -75,16 +162,25 @@ final class ProjectPlugin {
 
 /// Reads a project's iOS plugins from `.flutter-plugins-dependencies`.
 final class ProjectPlugins {
-  ProjectPlugins(this.fileSystem, this.paths);
+  ProjectPlugins(
+    this.fileSystem,
+    this.paths, {
+    this.fallback,
+    this.preferFallback = false,
+  });
 
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
+  final List<ProjectPlugin> Function(String projectRoot)? fallback;
+  final bool preferFallback;
 
   List<ProjectPlugin> read(String projectRoot) {
     final file = fileSystem.file(
       paths.join(projectRoot, '.flutter-plugins-dependencies'),
     );
-    if (!file.existsSync()) {
+    if (preferFallback || !file.existsSync()) {
+      final resolved = fallback?.call(projectRoot);
+      if (resolved != null) return resolved;
       throw const PluginFailure(
         'plugin.no_project',
         'No .flutter-plugins-dependencies here.',
@@ -269,8 +365,9 @@ final class PluginDraftWriter {
   /// plugin whose podspec cannot be read is missing from the result.
   Map<String, List<String>> unknownPodsOf(
     String project,
-    List<ProjectPlugin> all,
-  ) {
+    List<ProjectPlugin> all, {
+    Map<String, String> convertedPods = const {},
+  }) {
     final included = <String>{};
     final podspecOnly = <ProjectPlugin>[];
     for (final plugin in all) {
@@ -285,7 +382,11 @@ final class PluginDraftWriter {
         podspecOnly.add(plugin);
       }
     }
-    return unknownPodsInProject(podspecOnly, included: included);
+    return unknownPodsInProject(
+      podspecOnly,
+      included: included,
+      convertedPods: convertedPods,
+    );
   }
 
   /// The project folder an override [base] (`<project>/xcross_overrides`)

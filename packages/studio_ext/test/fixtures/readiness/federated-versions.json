@@ -1,0 +1,13 @@
+{
+  "maps_ios": {
+    "versions": [
+      {"version": "4.0.0", "pubspec": {"environment": {"sdk": ">=3.8.0", "flutter": ">=3.44.0"}}}
+    ]
+  },
+  "maps": {
+    "versions": [
+      {"version": "2.0.0", "pubspec": {"dependencies": {"maps_ios": "^4.0.0"}}},
+      {"version": "3.0.0", "pubspec": {"environment": {"flutter": ">=3.50.0"}, "dependencies": {"maps_ios": "^4.0.0"}}}
+    ]
+  }
+}

@@ -1,0 +1,72 @@
+packages:
+  both_plugin:
+    dependency: "direct main"
+    description:
+      name: both_plugin
+      url: https://pub.dev
+    source: hosted
+    version: "1.0.0"
+  pod_only_plugin:
+    dependency: "direct main"
+    description:
+      name: pod_only_plugin
+      url: https://pub.dev
+    source: hosted
+    version: "1.0.0"
+  manifest_only_plugin:
+    dependency: "direct main"
+    description:
+      name: manifest_only_plugin
+      url: https://pub.dev
+    source: hosted
+    version: "1.0.0"
+  shared_plugin:
+    dependency: "direct main"
+    description:
+      name: shared_plugin
+      url: https://pub.dev
+    source: hosted
+    version: "1.0.0"
+  ffi_plugin:
+    dependency: "direct main"
+    description:
+      name: ffi_plugin
+      url: https://pub.dev
+    source: hosted
+    version: "1.0.0"
+  dart_only:
+    dependency: "direct main"
+    description:
+      name: dart_only
+      url: https://pub.dev
+    source: hosted
+    version: "1.0.0"
+  federated_app:
+    dependency: "direct main"
+    description:
+      name: federated_app
+      url: https://pub.dev
+    source: hosted
+    version: "1.0.0"
+  federated_ios:
+    dependency: transitive
+    description:
+      name: federated_ios
+      url: https://pub.dev
+    source: hosted
+    version: "1.0.0"
+  path_plugin:
+    dependency: "direct main"
+    description:
+      path: ../path_plugin
+      relative: true
+    source: path
+    version: "1.0.0"
+  git_plugin:
+    dependency: "direct main"
+    description:
+      path: git_plugin-a1b2c3
+      resolved-ref: a1b2c3
+      url: https://example.invalid/git_plugin.git
+    source: git
+    version: "1.0.0"

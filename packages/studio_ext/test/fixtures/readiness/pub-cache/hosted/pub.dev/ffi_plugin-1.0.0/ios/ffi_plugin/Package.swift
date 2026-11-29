@@ -1,0 +1,1 @@
+// fixture: FFI SwiftPM plugin

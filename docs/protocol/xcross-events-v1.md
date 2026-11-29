@@ -21,7 +21,7 @@ This is how the `xcross` CLI reports machine-readable results to programs that r
 - `examples` are taken from real test data where they exist (`x-example-source`).
 - `x-cli-emitters` lists the source files that emit the type. `x-consumed-by-studio` and `x-studio-class` record which types the desktop app currently reads. The other 5 types are emitted for scripts and are ignored by the app.
 
-## Event types (47)
+## Event types (49)
 | Type | Studio reads it | Studio class | Fields | Emitted in |
 |---|---|---|---|---|
 | `app` | yes | InstalledApp | build, bundleId, executable, name, version | packages/studio_ext/lib/target/iphone/device/app_command.dart |
@@ -55,6 +55,8 @@ This is how the `xcross` CLI reports machine-readable results to programs that r
 | `permissions_change` | yes | ProjectChange | action, backup, changed, id, key, notes | packages/studio_ext/lib/shared/permissions/permissions_command.dart |
 | `plugin_ack` | no (ignored) | - | plugin | packages/studio_ext/lib/shared/plugins/plugin_status.dart |
 | `plugin_status` | yes | PluginStatusReport | plugins, project | packages/studio_ext/lib/shared/plugins/plugin_status.dart |
+| `plugin_readiness` | yes | PluginReadinessReport | checks, flutter, online, plugins, project, stale, summary | packages/studio_ext/lib/shared/plugins/readiness/plugin_readiness_command.dart |
+| `plugin_upgrade` | yes | PluginUpgradeReport | backup, filesUsingPackage, fixes, from, message, newErrors, package, project, state, to | packages/studio_ext/lib/shared/plugins/readiness/plugin_upgrade_command.dart |
 | `privacy_init` | no (ignored) | - | backup, created, manifest, project, xcode | packages/studio_ext/lib/shared/privacy/privacy_command.dart |
 | `progress` | yes | BuildProgress | current, fraction, label, total, unit | packages/cli_kit/lib/shared/progress/progress.dart |
 | `project_bundle_id_change` | yes | ProjectFilesChange | bundleId, dryRun, files, previous | packages/xcross/lib/src/target/iphone/cli/basic/project_command.dart |

@@ -1,0 +1,7 @@
+name: git_plugin
+version: 1.0.0
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: GitPlugin

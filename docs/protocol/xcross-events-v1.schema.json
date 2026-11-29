@@ -98,6 +98,12 @@
       "$ref": "#/$defs/event_plugin_status"
     },
     {
+      "$ref": "#/$defs/event_plugin_readiness"
+    },
+    {
+      "$ref": "#/$defs/event_plugin_upgrade"
+    },
+    {
       "$ref": "#/$defs/event_privacy_init"
     },
     {
@@ -1556,6 +1562,173 @@
       ],
       "x-cli-emitters": [
         "packages/studio_ext/lib/shared/plugins/plugin_status.dart"
+      ]
+    },
+    "event_plugin_readiness": {
+      "title": "plugin_readiness",
+      "type": "object",
+      "required": [
+        "v",
+        "type",
+        "project",
+        "online",
+        "stale",
+        "summary",
+        "checks",
+        "plugins"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "plugin_readiness"
+        },
+        "project": {},
+        "online": {},
+        "stale": {},
+        "flutter": {},
+        "summary": {},
+        "checks": {},
+        "plugins": {}
+      },
+      "additionalProperties": true,
+      "x-consumed-by-studio": true,
+      "x-studio-class": "PluginReadinessReport",
+      "x-studio-reads": [
+        "checks",
+        "flutter",
+        "online",
+        "plugins",
+        "project",
+        "stale",
+        "summary"
+      ],
+      "x-cli-writes": [
+        "checks",
+        "flutter",
+        "online",
+        "plugins",
+        "project",
+        "stale",
+        "summary"
+      ],
+      "x-cli-emitters": [
+        "packages/studio_ext/lib/shared/plugins/readiness/plugin_readiness_command.dart"
+      ],
+      "examples": [
+        {
+          "v": 1,
+          "type": "plugin_readiness",
+          "project": "/p",
+          "online": false,
+          "stale": false,
+          "flutter": {
+            "installed": null,
+            "declared": null,
+            "declaredIn": null,
+            "dart": null,
+            "spm": "unknown"
+          },
+          "summary": {
+            "plugins": 1,
+            "ready": 1,
+            "cocoapodsOnly": 0,
+            "leftOut": 0,
+            "unknown": 0,
+            "upgradable": 0
+          },
+          "checks": [],
+          "plugins": [
+            {
+              "name": "camera",
+              "version": "1.2.3",
+              "spm": "yes",
+              "reason": "has ios/camera/Package.swift",
+              "studioBuild": "unknown"
+            }
+          ]
+        }
+      ]
+    },
+    "event_plugin_upgrade": {
+      "title": "plugin_upgrade",
+      "type": "object",
+      "required": [
+        "v",
+        "type",
+        "project",
+        "state"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "plugin_upgrade"
+        },
+        "project": {},
+        "state": {},
+        "package": {},
+        "from": {},
+        "to": {},
+        "backup": {},
+        "filesUsingPackage": {},
+        "files": {},
+        "newErrors": {},
+        "fixes": {},
+        "fixesAvailable": {},
+        "fixesApplied": {},
+        "message": {}
+      },
+      "additionalProperties": true,
+      "x-consumed-by-studio": true,
+      "x-studio-class": "PluginUpgradeReport",
+      "x-studio-reads": [
+        "backup",
+        "filesUsingPackage",
+        "fixes",
+        "from",
+        "message",
+        "newErrors",
+        "package",
+        "project",
+        "state",
+        "to"
+      ],
+      "x-cli-writes": [
+        "backup",
+        "filesUsingPackage",
+        "fixes",
+        "fixesApplied",
+        "fixesAvailable",
+        "from",
+        "message",
+        "newErrors",
+        "package",
+        "project",
+        "state",
+        "to"
+      ],
+      "x-cli-emitters": [
+        "packages/studio_ext/lib/shared/plugins/readiness/plugin_upgrade_command.dart"
+      ],
+      "examples": [
+        {
+          "v": 1,
+          "type": "plugin_upgrade",
+          "project": "/p",
+          "package": "camera",
+          "from": "1.2.3",
+          "to": "2.0.0",
+          "backup": ".xcross/plugin-backups/20261129-123000",
+          "filesUsingPackage": 1,
+          "newErrors": [],
+          "fixes": [],
+          "fixesApplied": false,
+          "state": "ok",
+          "message": "No new analyzer errors."
+        }
       ]
     },
     "event_plugin_status": {

@@ -1,5 +1,9 @@
+import 'dart:convert';
+
+import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:studio_ext/shared/plugins/plugin_command.dart'; // studio: 052
 import 'package:xcross/src/composition/flutter/flutter_sdk_services.dart'; // studio: 014
 import 'package:xcross/src/composition/flutter/ios_gen_snapshot.dart';
 import 'package:xcross/src/composition/ios_target.dart';
@@ -37,12 +41,52 @@ final class DoctorSections<T extends PlatformHostInterface> {
 
   List<DoctorSection> get flutter => [
     DoctorSection('Flutter project', flutterProject),
+    DoctorSection(
+      'Swift Package Manager',
+      _swiftPackageReadiness,
+    ), // studio: 052
     // studio: 016 — only for a project that wants push.
     if (_push case final push when push.applies)
       DoctorSection(PushReadiness.section, () async => push.checks()),
     DoctorSection('iOS toolchain', environment.flutterToolchain),
     DoctorSection('Deployment', environment.deployment),
   ];
+
+  Future<List<DoctorCheck>> _swiftPackageReadiness() async {
+    try {
+      final report = StringBuffer();
+      final runner = CommandRunner<void>('xcross', 'Read project readiness')
+        ..addCommand(
+          PluginCommand(
+            fileSystem: runtime.host.fileSystem,
+            paths: runtime.host.paths.context,
+            environment: runtime.runner.effectiveEnvironment,
+            write: report.write,
+          ),
+        );
+      await runner.run([
+        'plugin',
+        'readiness',
+        '--project',
+        projectRoot,
+        '--offline',
+        '--json',
+      ]);
+      final summary = (jsonDecode(report.toString()) as Map)['summary'] as Map;
+      final ready = summary['ready'] as int;
+      final unknown = summary['unknown'] as int;
+      final notReady = summary['cocoapodsOnly'] as int;
+      final message =
+          '$ready ready, $notReady CocoaPods only, $unknown unknown';
+      return [
+        notReady == 0 && unknown == 0
+            ? DoctorCheck.success('Swift Package Manager', message)
+            : DoctorCheck.warning('Swift Package Manager', message),
+      ];
+    } on Object catch (error) {
+      return [DoctorCheck.warning('Swift Package Manager', '$error')];
+    }
+  }
 
   // studio: 016
   late final PushReadiness _push = PushReadiness(

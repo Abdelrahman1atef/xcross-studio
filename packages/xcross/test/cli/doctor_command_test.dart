@@ -158,6 +158,7 @@ void main() {
 
     expect(sections.flutter.map((section) => section.title), [
       'Flutter project',
+      'Swift Package Manager',
       'iOS toolchain',
       'Deployment',
     ]);
@@ -167,6 +168,51 @@ void main() {
       'Deployment',
     ]);
   });
+
+  test(
+    'AC-052-9 doctor reports offline SwiftPM counts and warning status',
+    () async {
+      final files = logicalProjectFiles();
+      files.file('/project/pubspec.yaml')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('name: demo\ndependencies:\n  fixture: any\n');
+      files.file('/project/pubspec.lock').writeAsStringSync('''
+packages:
+  fixture:
+    source: path
+    version: "1.0.0"
+    description:
+      path: /fixture
+      relative: false
+''');
+      files.file('/fixture/pubspec.yaml')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('''
+name: fixture
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: Fixture
+''');
+      final doctor = doctorSections(
+        testRuntime(configuration: XcrossConfig(), fileSystem: files),
+        '/project',
+      );
+      final section = doctor.flutter.singleWhere(
+        (section) => section.title == 'Swift Package Manager',
+      );
+      final warning = (await section.examine()).single;
+      expect(warning.status, DoctorStatus.warning);
+      expect(warning.message, '0 ready, 1 CocoaPods only, 0 unknown');
+      files.file('/fixture/ios/fixture/Package.swift')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('// fixture');
+      final ready = (await section.examine()).single;
+      expect(ready.status, DoctorStatus.success);
+      expect(ready.message, '1 ready, 0 CocoaPods only, 0 unknown');
+    },
+  );
 
   test('section header carries the worst status of its checks', () {
     final log = ansiLog();

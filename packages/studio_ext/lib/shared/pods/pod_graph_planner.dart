@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:studio_ext/shared/plugins/plugin_command.dart';
+import 'package:studio_ext/shared/plugins/readiness/plugin_verdict.dart';
 import 'package:studio_ext/shared/pods/pods_cdn.dart';
 import 'package:studio_ext/src/shared/plugins/package_swift_draft.dart';
 import 'package:studio_ext/src/shared/plugins/podspec.dart';
@@ -58,13 +59,18 @@ final class PodGraphPlanner {
   final Set<String> enabledKinds;
   final Set<String> skipped;
 
-  Future<PodGraphPlan> plan(String project, {bool offline = false}) async {
-    final allPlugins = plugins.read(project);
+  Future<PodGraphPlan> plan(
+    String project, {
+    bool offline = false,
+    List<ProjectPlugin>? resolvedPlugins,
+    Map<String, List<String>> shippedPodAliases = const {},
+  }) async {
+    final allPlugins = resolvedPlugins ?? plugins.read(project);
     final names = allPlugins.map((plugin) => plugin.name).toSet();
     final specs = <String, Podspec>{};
     final requirements = <String, List<String>>{};
     for (final plugin in allPlugins) {
-      final manifestPods = _manifestPods(project, plugin);
+      final manifestPods = _manifestPods(project, plugin, shippedPodAliases);
       final spec =
           plugins.hasPodspec(plugin) && !plugins.hasSwiftPackage(plugin)
           ? Podspec.parse(
@@ -137,7 +143,11 @@ final class PodGraphPlanner {
     return PodGraphPlan(result);
   }
 
-  List<String> _manifestPods(String project, ProjectPlugin plugin) {
+  List<String> _manifestPods(
+    String project,
+    ProjectPlugin plugin,
+    Map<String, List<String>> shippedPodAliases,
+  ) {
     final base = plugins.paths.join(project, 'xcross_overrides', plugin.name);
     final candidates = [
       if (plugin.version != null)
@@ -149,7 +159,10 @@ final class PodGraphPlanner {
         'Package.swift',
       ),
     ];
-    for (final candidate in candidates) {
+    for (final (index, candidate) in candidates.indexed) {
+      if (index == candidates.length - 1) {
+        if (shippedPodAliases[plugin.name] case final aliases?) return aliases;
+      }
       final file = plugins.fileSystem.file(candidate);
       if (!file.existsSync()) continue;
       final contents = file.readAsStringSync();
@@ -157,12 +170,7 @@ final class PodGraphPlanner {
           contents.contains('// xcross: pod-converter v1')) {
         return const [];
       }
-      return [
-        for (final match in RegExp(
-          r'''\.package\s*\(\s*name:\s*["']pod-([^"']+)["']''',
-        ).allMatches(contents))
-          match.group(1)!,
-      ];
+      return swiftManifestPodAliases(contents);
     }
     return const [];
   }
