@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/errors/errors.dart';
+import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:studio_ext/src/target/iphone/device/log_output.dart';
@@ -55,8 +56,11 @@ abstract interface class TouchHelperServices {
 final class TouchHelperPackage {
   TouchHelperPackage({
     required this.workRoot,
+    required HostFileSystemInterface fileSystem,
     this.expectedSha256 = TouchHelperRelease.sha256,
-  });
+  }) : _fileSystem = fileSystem;
+
+  final HostFileSystemInterface _fileSystem;
 
   /// Where the download is kept and the `.app` is prepared.
   final String workRoot;
@@ -75,26 +79,27 @@ final class TouchHelperPackage {
 
   /// Unpacks [zipBytes] into a fresh `app/` folder; returns the `.app` path.
   String unpack(List<int> zipBytes) {
-    final out = Directory(p.join(workRoot, 'app'));
+    final outPath = p.join(workRoot, 'app');
+    final out = _fileSystem.directory(outPath);
     if (out.existsSync()) out.deleteSync(recursive: true);
     out.createSync(recursive: true);
     // normalize, not canonicalize: canonicalize lower-cases on Windows, and an
     // iPhone bundle needs its exact names (PlugIns/, the executable).
-    final root = p.normalize(p.absolute(out.path));
+    final root = p.normalize(p.absolute(outPath));
     for (final entry in ZipDecoder().decodeBytes(zipBytes)) {
       final target = p.normalize(p.join(root, entry.name));
       // Never write outside the folder (a hostile archive path).
       if (!p.isWithin(root, target)) continue;
       if (entry.isFile) {
-        File(target)
+        _fileSystem.file(target)
           ..parent.createSync(recursive: true)
           ..writeAsBytesSync(entry.content);
       } else {
-        Directory(target).createSync(recursive: true);
+        _fileSystem.directory(target).createSync(recursive: true);
       }
     }
     final app = p.join(root, TouchHelperRelease.appName);
-    if (!Directory(app).existsSync()) {
+    if (!_fileSystem.directory(app).existsSync()) {
       throw CliError(
         '[touch_setup.package] The download has no ${TouchHelperRelease.appName}.',
       );
@@ -111,15 +116,16 @@ final class TouchHelperPackage {
   /// is no longer needed.
   void useFastRunner(String appPath, String binary) {
     final bundle = testBundle(appPath);
-    File(binary).copySync(p.join(bundle, 'WebDriverAgentRunner'));
-    final frameworks = Directory(p.join(bundle, 'Frameworks'));
+    final runner = _fileSystem.file(p.join(bundle, 'WebDriverAgentRunner'));
+    _fileSystem.file(binary).copySync(runner.path);
+    final frameworks = _fileSystem.directory(p.join(bundle, 'Frameworks'));
     if (frameworks.existsSync()) frameworks.deleteSync(recursive: true);
   }
 
   /// Leaves out the debug symbols and keeps only the plain arm64 slice of
   /// each FAT Mach-O file (the signer takes single-architecture files).
   void prepare(String appPath) {
-    final dir = Directory(appPath);
+    final dir = _fileSystem.directory(appPath);
     for (final symbols
         in dir
             .listSync(recursive: true)
@@ -182,10 +188,12 @@ final class TouchHelperPackage {
 final class ScreenTouchSetupCommand extends Command<void> {
   ScreenTouchSetupCommand({
     required TouchHelperServices services,
+    required HostFileSystemInterface fileSystem,
     required String workRoot,
     required void Function(List<int>) writeBytes,
     String expectedSha256 = TouchHelperRelease.sha256,
   }) : _services = services,
+       _fileSystem = fileSystem,
        _workRoot = workRoot,
        _expectedSha256 = expectedSha256,
        _writeBytes = writeBytes {
@@ -207,6 +215,7 @@ final class ScreenTouchSetupCommand extends Command<void> {
   }
 
   final TouchHelperServices _services;
+  final HostFileSystemInterface _fileSystem;
   final String _workRoot;
   final String _expectedSha256;
   final void Function(List<int>) _writeBytes;
@@ -242,10 +251,11 @@ final class ScreenTouchSetupCommand extends Command<void> {
     try {
       final package = TouchHelperPackage(
         workRoot: _workRoot,
+        fileSystem: _fileSystem,
         expectedSha256: _expectedSha256,
       );
       failedStep = 'download';
-      final zip = File(package.zipPath);
+      final zip = _fileSystem.file(package.zipPath);
       var bytes = zip.existsSync() ? zip.readAsBytesSync() : Uint8List(0);
       if (!package.verified(bytes)) {
         step(
@@ -253,7 +263,7 @@ final class ScreenTouchSetupCommand extends Command<void> {
           'Downloading the runner app (WebDriverAgent ${TouchHelperRelease.version})',
         );
         zip.parent.createSync(recursive: true);
-        await _services.download(TouchHelperRelease.url, zip.path);
+        await _services.download(TouchHelperRelease.url, package.zipPath);
         bytes = zip.readAsBytesSync();
         if (!package.verified(bytes)) {
           zip.deleteSync();
@@ -271,13 +281,13 @@ final class ScreenTouchSetupCommand extends Command<void> {
       if (wantFast) {
         failedStep = 'build';
         step('build', 'Building the fast touch helper on this PC');
-        final dir = Directory(p.join(_workRoot, 'runner'))
-          ..createSync(recursive: true);
-        final source = File(p.join(dir.path, touchRunnerSourceName))
-          ..writeAsStringSync(touchRunnerSource);
-        final binary = p.join(dir.path, 'XcrossTouchRunner');
+        final dir = p.join(_workRoot, 'runner');
+        _fileSystem.directory(dir).createSync(recursive: true);
+        final source = p.join(dir, touchRunnerSourceName);
+        _fileSystem.file(source).writeAsStringSync(touchRunnerSource);
+        final binary = p.join(dir, 'XcrossTouchRunner');
         try {
-          await _services.buildRunner(source.path, binary);
+          await _services.buildRunner(source, binary);
           package.useFastRunner(app, binary);
           fast = true;
         } on Object catch (e) {

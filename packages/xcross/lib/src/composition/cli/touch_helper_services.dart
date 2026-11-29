@@ -5,12 +5,14 @@ import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd.dart';
 import 'package:dart_mobile_device/target/iphone/device/pymd/pymd_devices.dart';
 import 'package:darwin_sdk_kit/target/iphone/iphone_build_platform.dart';
+import 'package:meta/meta.dart';
 import 'package:studio_ext/target/iphone/device/screen_touch.dart';
 import 'package:studio_ext/target/iphone/device/touch_helper_setup.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
 import 'package:xcross/src/target/iphone/device/device_backend.dart';
 
 /// [TouchHelperServices] from the engine runtime.
+@internal
 final class EngineTouchHelperServices implements TouchHelperServices {
   EngineTouchHelperServices(this._runtime, this._pymd);
 

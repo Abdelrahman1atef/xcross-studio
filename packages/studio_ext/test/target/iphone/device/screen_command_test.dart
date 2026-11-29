@@ -625,6 +625,7 @@ void main() {
   });
 }
 
+@internal
 final class FakeCoreDevice implements CoreDeviceScreen {
   FakeCoreDevice(this.major);
 
@@ -642,6 +643,7 @@ final class FakeCoreDevice implements CoreDeviceScreen {
   }
 }
 
+@internal
 final class FakeCoreSession implements CoreDeviceScreenSession {
   final _exit = Completer<int>();
   bool stopped = false;

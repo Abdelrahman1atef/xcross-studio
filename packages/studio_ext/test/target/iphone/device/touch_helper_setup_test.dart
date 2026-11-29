@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:args/command_runner.dart';
+import 'package:cli_kit/host/linux/linux_host.dart';
+import 'package:cli_kit/host/windows/windows_host.dart';
 import 'package:cli_kit/shared/errors/errors.dart';
 import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
@@ -159,6 +161,9 @@ void main() {
       .addCommandAnd(
         ScreenTouchSetupCommand(
           services: services,
+          fileSystem: Platform.isWindows
+              ? WindowsHost().fileSystem
+              : LinuxHost().fileSystem,
           workRoot: work.path,
           writeBytes: out.addAll,
           expectedSha256: sha ?? sha256.convert(services.zip).toString(),

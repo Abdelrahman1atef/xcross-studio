@@ -456,6 +456,7 @@ abstract final class XcrossCli {
         // with the user's Apple account.
         touchSetup: ScreenTouchSetupCommand(
           services: EngineTouchHelperServices(runtime, pymd),
+          fileSystem: runtime.host.fileSystem,
           workRoot: runtime.host.paths.context.join(
             runtime.host.paths.temporaryRoot,
             'xcross-touch-helper',
@@ -470,6 +471,7 @@ abstract final class XcrossCli {
             processes: runtime.host.processes,
             freePort: _freeLoopbackPort,
           ),
+          createClient: runtime.localHttp.client,
         ),
         touch: WdaScreenTouch(
           PymdScreenTouchTools(

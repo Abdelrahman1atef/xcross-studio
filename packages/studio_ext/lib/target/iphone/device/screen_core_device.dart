@@ -42,16 +42,19 @@ abstract interface class CoreDeviceScreen {
 final class PymdCoreDeviceScreen implements CoreDeviceScreen {
   PymdCoreDeviceScreen(
     this._tools, {
+    required HttpClient Function() createClient,
     this.readyTimeout = const Duration(seconds: 60),
     Future<bool> Function(Uri)? answers,
-  }) : _answers = answers ?? _httpAnswers;
+  }) : _createClient = createClient,
+       _answers = answers;
 
   /// The first iOS with the display service.
   static const firstIos = 27;
 
   final ScreenTouchTools _tools;
   final Duration readyTimeout;
-  final Future<bool> Function(Uri) _answers;
+  final HttpClient Function() _createClient;
+  final Future<bool> Function(Uri)? _answers;
 
   @override
   Future<int> iosMajor(String udid) async {
@@ -109,7 +112,7 @@ final class PymdCoreDeviceScreen implements CoreDeviceScreen {
     final deadline = DateTime.now().add(readyTimeout);
     var ready = false;
     while (!exited && DateTime.now().isBefore(deadline)) {
-      if (await _answers(viewer)) {
+      if (await (_answers ?? _httpAnswers)(viewer)) {
         ready = true;
         break;
       }
@@ -126,8 +129,16 @@ final class PymdCoreDeviceScreen implements CoreDeviceScreen {
       await process.kill();
       throw CoreDeviceScreenUnavailable(_reason(lines));
     }
-    final proxy = await PictureOnlyProxy.start(viewer);
-    return _Session(proxy.viewer, process, output, proxy);
+    try {
+      final proxy = await PictureOnlyProxy.start(
+        viewer,
+        createClient: _createClient,
+      );
+      return ScreenServiceSession(proxy.viewer, process, output, proxy);
+    } on Object {
+      await process.kill();
+      rethrow;
+    }
   }
 
   static String _reason(List<String> lines) {
@@ -144,8 +155,9 @@ final class PymdCoreDeviceScreen implements CoreDeviceScreen {
         : "Apple's screen service did not start: ${last.trim()}";
   }
 
-  static Future<bool> _httpAnswers(Uri uri) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 2);
+  Future<bool> _httpAnswers(Uri uri) async {
+    final client = _createClient()
+      ..connectionTimeout = const Duration(seconds: 2);
     try {
       final response = await (await client.getUrl(uri)).close();
       await response.drain<void>();
@@ -158,8 +170,8 @@ final class PymdCoreDeviceScreen implements CoreDeviceScreen {
   }
 }
 
-final class _Session implements CoreDeviceScreenSession {
-  _Session(this.viewer, this._process, this.output, this._proxy);
+final class ScreenServiceSession implements CoreDeviceScreenSession {
+  ScreenServiceSession(this.viewer, this._process, this.output, this._proxy);
 
   @override
   final Uri viewer;
@@ -192,9 +204,19 @@ final class PictureOnlyProxy {
 
   Uri get viewer => Uri.parse('http://127.0.0.1:${_server.port}/');
 
-  static Future<PictureOnlyProxy> start(Uri upstream) async {
+  static Future<PictureOnlyProxy> start(
+    Uri upstream, {
+    required HttpClient Function() createClient,
+  }) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final proxy = PictureOnlyProxy._(server, upstream, HttpClient());
+    final HttpClient client;
+    try {
+      client = createClient();
+    } on Object {
+      await server.close(force: true);
+      rethrow;
+    }
+    final proxy = PictureOnlyProxy._(server, upstream, client);
     server.listen((request) => unawaited(proxy._handle(request)));
     return proxy;
   }
@@ -325,7 +347,7 @@ html,body{margin:0!important;padding:0!important;background:#000!important;overf
       .replaceFirst('</head>', '$_head$_decoderSize$_touchOrder</head>')
       .replaceFirst('</body>', '$_tail</body>');
 
-  late final _TouchRelay _touch = _TouchRelay(_sendTouch);
+  late final TouchRelay _touch = TouchRelay(_sendTouch);
 
   /// One touch event to the phone's viewer. The body has its length set (a
   /// chunked body made the viewer answer early and Dart's client raise an
@@ -357,7 +379,7 @@ html,body{margin:0!important;padding:0!important;background:#000!important;overf
   /// several connections the "finger up" can overtake a "finger moved", and
   /// the phone is left with the finger down halfway between two pages. So
   /// touch events are answered at once and handed to the phone one at a time,
-  /// in the order they arrived (see [_TouchRelay]).
+  /// in the order they arrived (see [TouchRelay]).
   Future<void> _handleTouch(HttpRequest request) async {
     try {
       final body = await utf8.decodeStream(request);
@@ -373,7 +395,8 @@ html,body{margin:0!important;padding:0!important;background:#000!important;overf
 
   Future<void> _handle(HttpRequest request) async {
     if (request.method == 'POST' && request.uri.path == '/touch') {
-      return _handleTouch(request);
+      await _handleTouch(request);
+      return;
     }
     try {
       final target = _upstream.resolve(request.uri.toString());
@@ -425,8 +448,8 @@ html,body{margin:0!important;padding:0!important;background:#000!important;overf
 /// Hands touch events to the phone one at a time, in order, without ever
 /// dropping a "finger up". While the phone is busy, a run of "finger moved"
 /// events is thinned out: the first of the gesture and the newest are kept.
-final class _TouchRelay {
-  _TouchRelay(this._send);
+final class TouchRelay {
+  TouchRelay(this._send);
 
   final Future<void> Function(String body) _send;
   final _queue = <({String body, bool contact})>[];

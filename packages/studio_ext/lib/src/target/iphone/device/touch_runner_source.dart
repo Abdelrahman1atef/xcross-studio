@@ -6,12 +6,17 @@
 // Kept as Objective-C text here (not a prebuilt binary), so the engine ships no
 // Apple SDK content: the build links against the SDK the user installed.
 
+import 'package:meta/meta.dart';
+
 /// File name the source is written to before compiling.
+@internal
 const touchRunnerSourceName = 'XcrossTouch.m';
 
 /// The runner's protocol version (`xcrossTouch` in `GET /status`).
+@internal
 const touchRunnerVersion = 1;
 
+@internal
 const touchRunnerSource = r'''
 // xcross touch runner (spec 048): a small XCTest bundle that turns HTTP requests into touches.
 //

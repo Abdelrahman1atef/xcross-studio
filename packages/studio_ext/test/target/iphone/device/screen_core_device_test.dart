@@ -6,6 +6,31 @@ import 'package:test/test.dart';
 
 void main() {
   test(
+    'AC-048-E21 malformed touch requests return 400 without forwarding',
+    () async {
+      var clientsCreated = 0;
+      final proxy = await PictureOnlyProxy.start(
+        Uri.parse('http://127.0.0.1:1/'),
+        createClient: () {
+          clientsCreated++;
+          return HttpClient();
+        },
+      );
+      addTearDown(proxy.close);
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+
+      final request = await client.postUrl(proxy.viewer.resolve('/touch'));
+      request.write('{');
+      final response = await request.close();
+      await response.drain<void>();
+
+      expect(response.statusCode, HttpStatus.badRequest);
+      expect(clientsCreated, 1);
+    },
+  );
+
+  test(
     'AC-048-E19 touch and buttons reach the iOS 27 viewer through the proxy: its Origin check passes',
     () async {
       // A stand-in for pymobiledevice3's server: POSTs from any other origin are 403.
@@ -18,7 +43,10 @@ void main() {
             request.method == 'POST' && origin != upstreamOrigin ? 403 : 204;
         await request.response.close();
       });
-      final proxy = await PictureOnlyProxy.start(Uri.parse('$upstreamOrigin/'));
+      final proxy = await PictureOnlyProxy.start(
+        Uri.parse('$upstreamOrigin/'),
+        createClient: HttpClient.new,
+      );
       addTearDown(proxy.close);
       final client = HttpClient();
       addTearDown(() => client.close(force: true));
@@ -69,6 +97,7 @@ void main() {
       });
       final proxy = await PictureOnlyProxy.start(
         Uri.parse('http://127.0.0.1:${upstream.port}/'),
+        createClient: HttpClient.new,
       );
       addTearDown(proxy.close);
       final client = HttpClient();
