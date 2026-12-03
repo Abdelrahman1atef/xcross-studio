@@ -25,6 +25,7 @@ import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_mode.dart
 import 'package:xcross/src/shared/flutter/models/flutter/flutter_build_options.dart';
 import 'package:xcross/src/shared/models/pack_result.dart';
 import 'package:xcross/src/shared/runtime/xcross_runtime.dart';
+import 'package:xcross/src/shared/sim/sim_job.dart';
 import 'package:xcross/src/shared/sim/sim_locator.dart';
 import 'package:xcross/src/shared/sim/sim_run.dart';
 import 'package:xcross/src/shared/sim/sim_window.dart';
@@ -310,8 +311,10 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
     final runSim = _runSimOverride;
     final SimInstall? install;
     final locator = _simLocator();
+    final String network;
     try {
       install = runSim == null ? locator.locate() : null;
+      network = locator.network;
     } on SimUnavailable catch (error) {
       throw XcrossCommandError(error.message, exitCode: 5);
     }
@@ -340,6 +343,12 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
       background: locator.background,
       // studio: 050 (pack1) — not shipped: read from the project's SDK.
       fonts: runSim == null ? await _standInFonts() : null,
+      // studio: 050 (pack2) — the worker always starts in its AppContainer
+      // (P7-X-1; a sandbox that cannot start is refused, never skipped).
+      sandbox: 'appcontainer',
+      network: network,
+      // Studio reads NDJSON events; a person at a terminal reads lines.
+      starter: _simEventsEnabled ? 'studio' : 'terminal',
     );
     try {
       await (runSim ?? (request) => _runInSimulator(install!, request))(
@@ -388,8 +397,15 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
     runtime.log.logInfo('Simulator', '${install.window} (${install.layout})');
     final runner = SimSessionRunner(
       install: install,
-      start: (window, arguments) async => IoSimWindowProcess(
-        await runtime.host.processes.start(window, arguments),
+      // studio: 050 (pack2) — P7-S-5: the window, and through it the worker,
+      // in this CLI's job object with kill-on-close.
+      start: simStarterInJob(
+        (window, arguments) async => IoSimWindowProcess(
+          await runtime.host.processes.start(window, arguments),
+        ),
+        runtime.host is WindowsHostInterface
+            ? WindowsSimJob.shared() ?? const RefusingSimJob()
+            : const NoSimJob(),
       ),
       event: _simEmit,
     );

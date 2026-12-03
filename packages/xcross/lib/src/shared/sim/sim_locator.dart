@@ -145,6 +145,25 @@ final class SimLocator {
   /// Whether the window should open without taking the focus.
   bool get background => environment[backgroundVariable]?.trim() == '1';
 
+  /// studio: 050 (pack2) — P7-X-3: the network mode of a run
+  /// (`XCROSS_SIM_NETWORK`: `open`, the default, `internet_only` or
+  /// `offline`; Studio stores it per device). Any other value is refused.
+  static const networkVariable = 'XCROSS_SIM_NETWORK';
+
+  static const networkModes = {'open', 'internet_only', 'offline'};
+
+  String get network {
+    final mode = _nonEmpty(environment[networkVariable]) ?? 'open';
+    if (!networkModes.contains(mode)) {
+      throw SimUnavailable(
+        'sim.bad_request',
+        'The network mode "$mode" is not one the simulator knows.',
+        'Set $networkVariable to open, internet_only or offline.',
+      );
+    }
+    return mode;
+  }
+
   bool _hasEngine(String home) => fileSystem
       .file(paths.join(home, 'engine', 'build', 'engrun.exe'))
       .existsSync();

@@ -38,6 +38,7 @@ import 'package:xcross/src/shared/config/config_path_shadow.dart';
 import 'package:xcross/src/shared/config/config_store.dart';
 import 'package:xcross/src/shared/errors/build_error.dart';
 import 'package:xcross/src/shared/errors/errors.dart';
+import 'package:xcross/src/shared/sim/sim_job.dart';
 import 'package:xcross/src/shared/sim/sim_locator.dart';
 import 'package:xcross/src/shared/sim/sim_run.dart';
 import 'package:xcross/src/shared/sim/sim_window.dart';
@@ -174,8 +175,14 @@ abstract final class XcrossCli {
           );
           return SimSessionRunner(
             install: locator.locate(),
-            start: (window, arguments) async => IoSimWindowProcess(
-              await runtime.host.processes.start(window, arguments),
+            // studio: 050 (pack2) — P7-S-5: in this CLI's job object too.
+            start: simStarterInJob(
+              (window, arguments) async => IoSimWindowProcess(
+                await runtime.host.processes.start(window, arguments),
+              ),
+              runtime.host is WindowsHostInterface
+                  ? WindowsSimJob.shared() ?? const RefusingSimJob()
+                  : const NoSimJob(),
             ),
             event: (_, _) {},
           ).devices(

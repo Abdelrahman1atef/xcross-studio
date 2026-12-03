@@ -129,6 +129,23 @@ void main() {
     );
     expect(locator().background, isFalse);
   });
+
+  // studio: 050 (pack2) — P7-X-3: the network mode sent with a run.
+  test('P7-X-3 the network mode: open by default, the three modes, anything '
+      'else refused with one sentence and one action', () {
+    expect(locator().network, 'open');
+    for (final mode in ['open', 'internet_only', 'offline']) {
+      expect(locator(environment: {'XCROSS_SIM_NETWORK': mode}).network, mode);
+    }
+    expect(
+      () => locator(environment: {'XCROSS_SIM_NETWORK': 'lan'}).network,
+      throwsA(
+        isA<SimUnavailable>()
+            .having((e) => e.code, 'code', 'sim.bad_request')
+            .having((e) => e.action, 'action', contains('internet_only')),
+      ),
+    );
+  });
 }
 
 /// The real file system of this PC (the temporary folder of the test).

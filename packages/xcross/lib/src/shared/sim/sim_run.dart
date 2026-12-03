@@ -8,6 +8,7 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/sim/sim_bridge.dart';
+import 'package:xcross/src/shared/sim/sim_job.dart';
 import 'package:xcross/src/shared/sim/sim_locator.dart';
 import 'package:xcross/src/shared/sim/sim_window.dart';
 
@@ -47,6 +48,9 @@ final class SimRunRequest {
     required this.dataFolder,
     this.background = false,
     this.fonts,
+    this.sandbox,
+    this.network,
+    this.starter,
   });
 
   /// The app's iOS build: an `.app` folder or an `.ipa`, full path.
@@ -66,7 +70,38 @@ final class SimRunRequest {
   // as `fonts` of `run` (older simulator builds ignore the field). Null:
   // the simulator's own default.
   final String? fonts;
+
+  // studio: 050 (pack2) — P7-X-1, P7-X-3, C-61: the worker's sandbox
+  // (`appcontainer`), its network mode (`open`, `internet_only`, `offline`)
+  // and who started the run (`studio` or `terminal`, for the window's status
+  // line). Null fields are not sent (older simulator builds ignore them).
+  final String? sandbox;
+  final String? network;
+  final String? starter;
 }
+
+/// studio: 050 (pack2) — P7-S-5: a [SimWindowStarter] that puts every window
+/// into [job] at once, before it can start a worker (the window starts one
+/// only on `run`, which is sent after `sim_ready`). The worker, a child of
+/// the window, is then in the job too. A window the job refuses is ended:
+/// no simulator process runs outside the job (`sim.job_failed`).
+@internal
+SimWindowStarter simStarterInJob(SimWindowStarter start, SimJob job) =>
+    (window, arguments) async {
+      final process = await start(window, arguments);
+      if (!job.hold(process.pid)) {
+        process.kill();
+        throw const SimRunFailed(
+          'sim.job_failed',
+          'The simulator could not be put into its Windows job object, so it '
+              'could not be ended safely with this command; it was not '
+              'started.',
+          'Run the command again; if it keeps happening, restart Windows and '
+              'report it.',
+        );
+      }
+      return process;
+    };
 
 /// Talks to the simulator window for one command of the CLI.
 @internal
@@ -135,6 +170,9 @@ final class SimSessionRunner {
         'device': request.device,
         'mode': 'release',
         'fonts': ?request.fonts,
+        'sandbox': ?request.sandbox,
+        'network': ?request.network,
+        'starter': ?request.starter,
       },
       timeout: runTimeout,
     );
@@ -256,6 +294,8 @@ final class SimSessionRunner {
         install.window,
         simWindowArguments(dataFolder: dataFolder, background: background),
       );
+    } on SimRunFailed {
+      rethrow;
     } on Object catch (error) {
       throw SimRunFailed(
         'sim.window_failed',
@@ -284,6 +324,27 @@ final class SimSessionRunner {
   }
 }
 
+/// studio: 050 (pack2) — the sandbox kind of a run in one sentence (C-61,
+/// P7-AC-14): the `sandbox` field of `sim_started`.
+@internal
+String simSandboxText(Object? sandbox) {
+  if (sandbox is! Map) return 'Sandbox: not reported by this simulator.';
+  final kind = sandbox['kind'];
+  if (kind == 'appcontainer') {
+    final caps = sandbox['capabilities'];
+    final list = caps is List && caps.isNotEmpty
+        ? caps.join(', ')
+        : 'no capabilities';
+    return 'Sandbox: AppContainer (${sandbox['profile']}), network '
+        '${sandbox['network']} ($list).';
+  }
+  if (kind == 'weak') {
+    return 'Sandbox: weaker mode (restricted token), shown because the '
+        'AppContainer did not work on this PC.';
+  }
+  return 'Sandbox: none.';
+}
+
 /// A line for a person at a terminal (no `XCROSS_EVENTS=ndjson`), or null
 /// for events that only programs need.
 @internal
@@ -294,6 +355,7 @@ String? simDescribe(String type, Map<String, Object?> fields) {
     case 'sim_started':
       return 'Started ${fields['app'] ?? 'the app'} in the simulator '
           '(profile ${fields['device']}, engine process ${fields['pid']}). '
+          '${simSandboxText(fields['sandbox'])} '
           'Keys: q stop, o rotate, a light/dark, s screenshot, h home, l lock, '
           'm memory warning.';
     case 'sim_first_frame':
