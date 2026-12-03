@@ -44,11 +44,57 @@ void main() {
 
   List<String> types() => [for (final (t, _) in events) t];
 
-  test('P7-S-2 T-M2-176 sim devices lists profiles A and B as the simulator '
-      'answers them, then closes the window', () async {
+  // studio: 050 (pack1) — the window program lists the profiles without
+  // opening a window (it used to show for about 0.5 s).
+  test('P7-S-2 T-M2-176 sim devices asks the window program for the list '
+      'without a window and without a data folder', () async {
+    final lister = FakeSimWindow(autoReady: false);
+    final quiet = SimSessionRunner(
+      install: install,
+      start: (exe, arguments) async {
+        starts.add([exe, ...arguments]);
+        Future<void>.delayed(Duration.zero, () {
+          lister
+            ..sendRaw('note: a line that is not the list')
+            ..send(realDevicesAnswer)
+            ..exit(0);
+        });
+        return lister;
+      },
+      event: (type, fields) => events.add((type, fields)),
+    );
+    final answer = await quiet.devices(dataFolder: r'D:\data');
+    expect(starts, [
+      [r'D:\sim\sim-window2.exe', '--list-devices'],
+    ]);
+    expect(
+      [for (final d in answer['devices']! as List) (d as Map)['id']],
+      ['A', 'B'],
+    );
+    expect(answer['features'], contains('real-sim'));
+    expect(lister.received, isEmpty, reason: 'no SimControl session');
+    expect(events, isEmpty);
+  });
+
+  test('P7-S-2 T-M2-176 an older simulator (no --list-devices, exit 2) is '
+      'asked through a SimControl session, as before', () async {
     window.onCommand = (c) => c['cmd'] == 'devices' ? realDevicesAnswer : null;
-    final answer = await runner().devices(dataFolder: r'D:\data');
-    expect(starts.single, [
+    final old = FakeSimWindow(autoReady: false);
+    final fallback = SimSessionRunner(
+      install: install,
+      start: (exe, arguments) async {
+        starts.add([exe, ...arguments]);
+        if (arguments.contains('--list-devices')) {
+          Future<void>.delayed(Duration.zero, () => old.exit(2));
+          return old;
+        }
+        return window;
+      },
+      event: (type, fields) => events.add((type, fields)),
+    );
+    final answer = await fallback.devices(dataFolder: r'D:\data');
+    expect(starts.first, [r'D:\sim\sim-window2.exe', '--list-devices']);
+    expect(starts.last, [
       r'D:\sim\sim-window2.exe',
       '--control',
       'stdio',

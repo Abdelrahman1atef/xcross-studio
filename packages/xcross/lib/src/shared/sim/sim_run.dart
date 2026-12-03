@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:meta/meta.dart';
 import 'package:xcross/src/shared/sim/sim_bridge.dart';
@@ -70,7 +71,11 @@ final class SimSessionRunner {
     this.plant = SimPlant.none,
     this.readyTimeout = const Duration(seconds: 30),
     this.runTimeout = const Duration(seconds: 120),
+    this.listTimeout = const Duration(seconds: 10),
   });
+
+  /// The window program's arguments for the window-free device list.
+  static const simListArguments = ['--list-devices'];
 
   final SimInstall install;
   final SimWindowStarter start;
@@ -80,6 +85,7 @@ final class SimSessionRunner {
   final SimPlant plant;
   final Duration readyTimeout;
   final Duration runTimeout;
+  final Duration listTimeout;
 
   /// The simulator's device profiles, as the simulator lists them (C-53):
   /// the `devices` answer (`devices`, `features`, `current`, `note`, ...).
@@ -87,6 +93,8 @@ final class SimSessionRunner {
     required String dataFolder,
     bool background = true,
   }) async {
+    // studio: 050 (pack1) — without a window when the simulator can.
+    if (await _listWithoutWindow() case final listed?) return listed;
     final bridge = await _open(dataFolder, background, quiet: true);
     try {
       final answer = await bridge.request('devices');
@@ -186,6 +194,43 @@ final class SimSessionRunner {
           '${text is String && text != reason ? ' ($text)' : ''}.',
       'Run the app again.',
     );
+  }
+
+  /// `--list-devices`: the window program prints the `devices` answer as one
+  /// line and ends without opening a window or writing anything. Older
+  /// simulator builds do not know the option (they end with exit code 2);
+  /// then the list comes from a SimControl session as before.
+  Future<Map<String, Object?>?> _listWithoutWindow() async {
+    final SimWindowProcess process;
+    try {
+      process = await start(install.window, simListArguments);
+    } on Object {
+      return null;
+    }
+    try {
+      final lines = process.lines.toList();
+      final code = await process.exitCode.timeout(listTimeout);
+      final all = await lines.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => const [],
+      );
+      if (code != 0) return null;
+      for (final line in all) {
+        final Object? value;
+        try {
+          value = jsonDecode(line);
+        } on FormatException {
+          continue;
+        }
+        if (value is Map<String, Object?> && value['devices'] is List) {
+          return value;
+        }
+      }
+      return null;
+    } on TimeoutException {
+      process.kill();
+      return null;
+    }
   }
 
   Future<SimBridge> _open(
