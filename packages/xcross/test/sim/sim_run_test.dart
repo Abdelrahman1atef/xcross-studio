@@ -182,6 +182,32 @@ void main() {
     await input.close();
   });
 
+  // studio: 050 (pack1) — the engine bundle ships no fonts; the stand-in
+  // system font folder of the project's SDK goes with the run.
+  test('P7-S-1 a run names the stand-in fonts folder in its run arguments '
+      'when the CLI found one', () async {
+    window.onCommand = (c) => c['cmd'] == 'run' ? {'pid': 9} : null;
+    final input = StreamController<String>();
+    final done = runner().run(
+      const SimRunRequest(
+        app: r'D:\apps\xs_phone.app',
+        device: 'B',
+        dataFolder: r'D:\data',
+        fonts: r'D:\flutter\bin\cache\artifacts\material_fonts',
+      ),
+      input: input.stream,
+    );
+    await settle();
+    expect(window.received.single['args'], {
+      'app': r'D:\apps\xs_phone.app',
+      'device': 'B',
+      'mode': 'release',
+      'fonts': r'D:\flutter\bin\cache\artifacts\material_fonts',
+    });
+    await input.close();
+    await done;
+  });
+
   test('P7-AC-3 C-58 a refused run: sim_error with code, sentence and action, '
       'exit code 5, the window closed', () async {
     window.onCommand = (c) {

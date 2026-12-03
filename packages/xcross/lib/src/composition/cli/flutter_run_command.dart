@@ -338,6 +338,8 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
         cacheRoot: runtime.host.paths.cacheRoot,
       ),
       background: locator.background,
+      // studio: 050 (pack1) — not shipped: read from the project's SDK.
+      fonts: runSim == null ? await _standInFonts() : null,
     );
     try {
       await (runSim ?? (request) => _runInSimulator(install!, request))(
@@ -345,6 +347,31 @@ final class FlutterRunCommand<T extends PlatformHostInterface>
       );
     } on SimRunFailed catch (error) {
       throw XcrossCommandError(error.message, exitCode: error.exitCode);
+    }
+  }
+
+  // studio: 050 (pack1) — the simulator's stand-in system fonts: the
+  // material fonts of the project's own Flutter SDK, read where they lie and
+  // never copied (the engine bundle ships no fonts). Null when there are
+  // none; the simulator then uses its own default.
+  Future<String?> _standInFonts() async {
+    final paths = runtime.host.paths.context;
+    try {
+      final root = await features.flutterRuntime.resolveFlutterRoot(
+        projectRoot: paths.current,
+      );
+      final folder = paths.join(
+        root,
+        'bin',
+        'cache',
+        'artifacts',
+        'material_fonts',
+      );
+      return runtime.host.fileSystem.directory(folder).existsSync()
+          ? folder
+          : null;
+    } on Object {
+      return null;
     }
   }
 

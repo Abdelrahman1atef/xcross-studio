@@ -46,6 +46,7 @@ final class SimRunRequest {
     required this.device,
     required this.dataFolder,
     this.background = false,
+    this.fonts,
   });
 
   /// The app's iOS build: an `.app` folder or an `.ipa`, full path.
@@ -59,6 +60,12 @@ final class SimRunRequest {
 
   /// Open the window without taking the focus.
   final bool background;
+
+  // studio: 050 (pack1) — the stand-in system font folder (the project's
+  // Flutter SDK's material fonts), read where it lies, never copied; sent
+  // as `fonts` of `run` (older simulator builds ignore the field). Null:
+  // the simulator's own default.
+  final String? fonts;
 }
 
 /// Talks to the simulator window for one command of the CLI.
@@ -123,7 +130,12 @@ final class SimSessionRunner {
     final bridge = await _open(request.dataFolder, request.background);
     final answer = await bridge.request(
       'run',
-      args: {'app': request.app, 'device': request.device, 'mode': 'release'},
+      args: {
+        'app': request.app,
+        'device': request.device,
+        'mode': 'release',
+        'fonts': ?request.fonts,
+      },
       timeout: runTimeout,
     );
     if (!answer.ok) {
