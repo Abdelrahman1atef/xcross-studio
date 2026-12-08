@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 import 'package:xcross/src/shared/sim/sim_job.dart';
 import 'package:xcross/src/shared/sim/sim_locator.dart';
@@ -12,6 +13,7 @@ import 'package:xcross/src/shared/sim/sim_run.dart';
 import 'fake_sim_window.dart';
 
 /// A job that records what it was asked to hold.
+@internal
 final class FakeSimJob implements SimJob {
   FakeSimJob({required this.answer});
 
