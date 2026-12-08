@@ -20,6 +20,13 @@ shield | RSD tunnel | iOS 17+ needs it to launch and debug. | tunnel.md
 code | Debugging | Breakpoints, DevTools and hot reload from your IDE. | debugging.md
 ```
 
+## List connected devices
+
+Run `xcross devices` to list iPhones connected over USB. Add `--json` for
+newline-delimited JSON. Add `--watch` to keep the command running and print
+changes when a phone connects or disconnects; press Ctrl+C to stop it. The
+watch mode also supports `--json`, writing one device snapshot per change.
+
 ## Before the first run
 
 ```steps

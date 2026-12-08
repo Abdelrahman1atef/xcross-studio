@@ -9,8 +9,11 @@ import 'package:cli_kit/shared/logging/logging.dart';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:cli_kit/shared/tui/tui.dart';
 import 'package:completion/completion.dart';
+import 'package:dart_mobile_device/host/shared/usbmux_listen.dart';
+import 'package:dart_mobile_device/shared/device/models/device.dart';
 import 'package:dart_mobile_device/shared/errors/errors.dart';
 import 'package:dart_mobile_device/target/iphone/device/device_prepare.dart';
+import 'package:dart_mobile_device/target/iphone/device/pymd/pymd_devices.dart';
 import 'package:dart_mobile_device/target/iphone/diagnostics/pymd_device_diagnostics.dart';
 import 'package:darwin_sdk_kit/shared/errors/errors.dart';
 import 'package:meta/meta.dart';
@@ -40,6 +43,7 @@ import 'package:xcross/src/shared/errors/errors.dart';
 import 'package:xcross/src/shared/update/install_layout.dart';
 import 'package:xcross/src/shared/update/self_update.dart';
 import 'package:xcross/src/shared/update/update_check.dart';
+import 'package:xcross/src/target/iphone/cli/basic/devices_command.dart';
 import 'package:xcross/src/target/iphone/cli/basic/tunnel_command.dart';
 
 /// Namespace for building and running the xcross CLI.
@@ -61,6 +65,7 @@ abstract final class XcrossCli {
       'Build and run Flutter and Compose Multiplatform iOS apps without Xcode.',
     );
     final physical = composePhysicalFeatures(runtime);
+    final devices = PymdDevices(pymd);
     final environmentChecks = DoctorEnvironmentChecks(
       createAppleHttpClient: runtime.createAppleHttpClient,
       hostPlatform: runtime.host,
@@ -109,6 +114,12 @@ abstract final class XcrossCli {
         ),
       ),
       TunnelCommand(DevicePrepare(pymd)),
+      DevicesCommand(
+        list: () => devices.devices(mode: DeviceSearchMode.usb),
+        listen: () =>
+            UsbmuxListener(address: pymd.usbmuxListenAddress()).listen(),
+        write: runtime.log.output.write,
+      ),
       ConfigCommand(
         terminal: configTerminal,
         writeLine: runtime.log.output.stdout,
@@ -243,6 +254,7 @@ abstract final class XcrossCli {
     try {
       final command = runner.argParser.parse(args).command;
       return command?.name == 'completion' ||
+          command?.name == 'devices' && args.contains('--json') ||
           command?.name == 'flutter' && command?.command?.name == 'dap';
     } on FormatException {
       return false;
