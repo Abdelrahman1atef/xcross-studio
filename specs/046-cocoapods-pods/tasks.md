@@ -9,7 +9,9 @@ Rules (AGENTS.md):
 Each task names what it touches and what "done" means. Section numbers (§) point to plan.md unless they say research
 or spec.
 
-Status: nothing started (2026-11-16). Revision 2: task order changed after the review (research §12).
+Status: implementation and historical checks are recorded below. Final verification is intended to run with the PR; do
+not treat missing current PR-gate evidence as a reason to delay opening the PR. Revision 2: task order changed after the
+review (research §12).
 
 ---
 
@@ -410,6 +412,21 @@ Status: nothing started (2026-11-16). Revision 2: task order changed after the r
 
 
 ## Phase 6: Convergence
+
+### PR validation checklist
+
+Run and record these checks as part of preparing/reviewing the PR. The PR is the checkpoint for validating the claims
+below; this checklist does not block creating the PR. Report failures or unavailable hardware/platforms clearly, and
+do not mark them passed without evidence.
+
+- [ ] Run focused converter tests in `packages/studio_ext/test/shared/pods/` and relevant xcross integration tests.
+- [ ] Run the repository analyzer and record the command and result.
+- [ ] Validate P1–P4 on Windows and Linux hosts and update `device-check.md` with actual results; unavailable hosts stay
+  `not run`.
+- [ ] Run real-device checks where hardware is available; keep unavailable device checks `not run`.
+- [ ] Run applicable release/App Store validation and record results or explicitly note what remains unverified.
+- [ ] Check T507’s Studio UI scope and report flow; document whether it is included in this PR or tracked separately.
+- [ ] Review the converter default/kind gate against plan §3.4 and summarize any remaining limitations in the PR.
 
 - [x] T511 Record Linux host probe evidence in `device-check.md` for every phase (P1–P4) per AC-046-29
   Done 2026-11-16: `device-check.md` records Linux host cross-check rows for P1 through P4.
