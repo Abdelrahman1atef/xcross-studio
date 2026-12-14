@@ -74,6 +74,22 @@ void main() {
     expect(progress.last, zip.length);
   });
 
+  test('AC-046-520 fetches HTTP sources from podspec JSON', () async {
+    final destination = Directory('${root.path}/spec-source');
+    await downloader.fetchFromSpec({
+      'source': {
+        'http': 'http://127.0.0.1:${server.port}/archive.zip',
+        'type': 'zip',
+        'flatten': true,
+        'sha256': sha256.convert(zip).toString(),
+      },
+    }, destination);
+    expect(
+      File('${destination.path}/Sources/A.m').readAsStringSync(),
+      'source',
+    );
+  });
+
   test('AC-046-6 sends download bytes through NDJSON build events', () async {
     final bytes = <int>[];
     final events = NdjsonEvents.fromEnvironment(const {

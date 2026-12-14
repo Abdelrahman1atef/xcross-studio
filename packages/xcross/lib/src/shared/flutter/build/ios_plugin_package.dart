@@ -207,6 +207,8 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
     ArtifactJunctionCapabilityResolver? artifactJunctionCapabilityResolver,
     bool distribution = false,
     String? flutterEngineRevision,
+    Map<String, String> podPackages = const {},
+    String? podGraphFingerprint,
   }) => runtime.runner.log.logStep(
     'Building Flutter plugins (Swift Package Manager)',
     () async {
@@ -249,6 +251,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         flutterEngineRevision: flutterEngineRevision,
         distribution: distribution,
         projectEnvironment: projectEnvironment,
+        podGraphFingerprint: podGraphFingerprint,
       );
       final fingerprintFile = runtime.artifactFileSystem.file(
         p.join(outputDir, '.xcross-build-fingerprint'),
@@ -305,6 +308,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         packageLocalArtifactJunctionCapability:
             capabilities.packageLocalArtifact,
         sourceFallback: runtime.processPolicy.sourceFallbackActive,
+        podPackages: podPackages,
       );
       await stage();
 
@@ -357,6 +361,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
                     ? null
                     : reconciled.consumedProducts;
               },
+        podPackageDirectories: podPackages.values.toList(),
       );
 
       final result = await runtime.assembly.discoverAndRewriteDylibs(

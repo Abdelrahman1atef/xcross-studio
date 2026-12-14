@@ -11,6 +11,7 @@ import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugins.dart';
 import 'package:xcross/src/shared/flutter/build/plugin_auto_draft.dart'; // studio: 025
 import 'package:xcross/src/shared/flutter/build/plugin_overrides.dart'; // studio: 006
+import 'package:xcross/src/shared/flutter/build/pod_package_build.dart'; // studio: 046
 import 'package:xcross/src/shared/flutter/errors.dart';
 import 'package:xcross/src/shared/flutter/flutter_assets_compiler.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
@@ -172,6 +173,12 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
 
   /// Plugins [_draftPlugins] could not draft and has warned about.
   Set<String> _undraftable = const {};
+  List<IosPlugin>? _discoveredPlugins;
+  PodPackageBuild? _podPackageBuild;
+
+  bool get _distribution =>
+      options.forDistribution ||
+      runtime.host.environment.values['XCROSS_PLUGIN_BUILD'] == 'distribution';
 
   PluginOverrideLocator get _overrideLocator => PluginOverrideLocator(
     fileSystem: runtime.host.fileSystem,
@@ -182,6 +189,19 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
 
   // studio: 025 — first, so a plugin that will be left out is said in seconds.
   Future<void> _draftPlugins() async {
+    final plugins = await PluginDiscovery(
+      runtime.host.fileSystem,
+    ).discover(projectRoot);
+    _discoveredPlugins = plugins;
+    final provider = runtime.podPackageProvider;
+    if (provider != null) {
+      _podPackageBuild = await provider.prepare(
+        projectRoot: projectRoot,
+        plugins: plugins,
+        deploymentTarget: context.deploymentTarget,
+        distribution: _distribution,
+      );
+    }
     _undraftable =
         PluginAutoDraft(
           fileSystem: runtime.host.fileSystem,
@@ -191,7 +211,8 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
           warnings: runtime.warnings,
           environment: runtime.host.environment.values,
         ).draftMissing(
-          await PluginDiscovery(runtime.host.fileSystem).discover(projectRoot),
+          plugins,
+          convertedPods: _podPackageBuild?.modules ?? const {},
         );
   }
 
@@ -209,10 +230,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
   }) async {
     // studio: 025 — the environment switch is for an app signed for
     // distribution outside xcross.
-    final distribution =
-        options.forDistribution ||
-        runtime.host.environment.values['XCROSS_PLUGIN_BUILD'] ==
-            'distribution';
+    final distribution = _distribution;
     final workspace = SwiftPmWorkspace.forProject(
       projectRoot,
       policy: runtime.policy,
@@ -225,7 +243,10 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
           locator: _overrideLocator,
           warnings: runtime.warnings,
         ).apply(
-          await PluginDiscovery(runtime.host.fileSystem).discover(projectRoot),
+          _discoveredPlugins ??
+              await PluginDiscovery(
+                runtime.host.fileSystem,
+              ).discover(projectRoot),
           stagingRoot: runtime.host.paths.context.join(
             workspace.root,
             'overrides',
@@ -289,6 +310,8 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
       packageLocalArtifactJunctionCapability: capabilities.packageLocalArtifact,
       distribution: distribution,
       flutterEngineRevision: engine.engineHash,
+      podPackages: _podPackageBuild?.packages ?? const {},
+      podGraphFingerprint: _podPackageBuild?.fingerprint,
     );
     return builtPlugins;
   }

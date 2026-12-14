@@ -89,6 +89,57 @@ final class PodSourceDownloader {
   final Duration stallTimeout;
   final LogEvents? events;
 
+  /// Fetches the source declaration from CocoaPods podspec JSON.
+  Future<String?> fetchFromSpec(
+    Map<String, Object?> spec,
+    Directory destination, {
+    List<String>? specGlobs,
+    bool Function(Directory source)? sourceComplete,
+  }) {
+    final raw = spec['source'];
+    if (raw is! Map) {
+      throw const PodDownloadFailed('podspec has no source declaration');
+    }
+    String? value(String key) => raw[key]?.toString();
+    final git = value('git');
+    if (git != null) {
+      final uri = Uri.tryParse(git);
+      if (uri == null || uri.scheme.isEmpty) {
+        throw const PodDownloadFailed('invalid git source URL');
+      }
+      return fetchGit(
+        PodGitSource(
+          url: uri,
+          tag: value('tag'),
+          commit: value('commit'),
+          branch: value('branch'),
+          submodules: value('submodules') == 'true',
+        ),
+        destination,
+        specGlobs: specGlobs,
+        sourceComplete: sourceComplete,
+      );
+    }
+    final httpUrl = value('http');
+    if (httpUrl != null) {
+      final uri = Uri.tryParse(httpUrl);
+      if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+        throw const PodDownloadFailed('invalid HTTP source URL');
+      }
+      return fetchHttp(
+        PodHttpSource(
+          url: uri,
+          type: value('type'),
+          flatten: value('flatten') == 'true',
+          sha1Value: value('sha1'),
+          sha256Value: value('sha256'),
+        ),
+        destination,
+      ).then((_) => null);
+    }
+    throw const PodDownloadFailed('unsupported podspec source declaration');
+  }
+
   Future<void> fetchHttp(
     PodHttpSource source,
     Directory destination, {

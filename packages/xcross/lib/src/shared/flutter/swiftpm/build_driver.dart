@@ -100,6 +100,7 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
     Map<String, Set<String>> consumedProducts = const {},
     SwiftPmDependencyReconciler? reconcileDependencies,
     bool distribution = false,
+    List<String> podPackageDirectories = const [], // studio: 046
   }) async {
     final outputDir = workspace.packages;
     final sdk = await _requireCompatibleSdk();
@@ -193,7 +194,7 @@ final class SwiftPmBuildDriver<T extends PlatformHostInterface> {
       interopSearchPaths: SwiftPmSharedSearchPaths(
         fileSystem: planReader.fileSystem,
         targetPolicy: targetPolicy,
-      ).arguments(scratchPath),
+      ).arguments(scratchPath, packageDirectories: podPackageDirectories),
     );
 
     final (:targetBuildDir, :interopArguments) = await _planBuild(

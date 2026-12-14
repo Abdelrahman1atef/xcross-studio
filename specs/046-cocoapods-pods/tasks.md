@@ -9,9 +9,10 @@ Rules (AGENTS.md):
 Each task names what it touches and what "done" means. Section numbers (§) point to plan.md unless they say research
 or spec.
 
-Status: implementation and historical checks are recorded below. Final verification is intended to run with the PR; do
-not treat missing current PR-gate evidence as a reason to delay opening the PR. Revision 2: task order changed after the
-review (research §12).
+Status: converter components and historical checks are recorded below, but the end-to-end build coordinator and its
+production wiring are incomplete. Do not treat component tests, historical probe entries, or PR-time validation as
+proof that the converter is ready. Complete the convergence tasks below before opening a feature PR. Revision 2: task
+order changed after the review (research §12).
 
 ---
 
@@ -413,11 +414,53 @@ review (research §12).
 
 ## Phase 6: Convergence
 
+### Remaining implementation plan (required before a feature PR)
+
+The existing pod resolver, parser, downloader, cache, package generators, staging helpers, fallback/report code, and
+historical fixtures are building blocks. They are not yet assembled into a production conversion path. In particular,
+`PodGraphPlanner` currently classifies dependencies for status; `PodPackageProvider` is only an optional engine seam and
+has no production implementation or composition wiring. Keep all tasks below unchecked until their code and tests are
+complete.
+
+- [ ] **T520** Implement the project-wide pod conversion coordinator in `packages/studio_ext`. Read plugin podspecs and
+  `Podfile.lock`, aggregate requirements and subspecs across plugins, resolve pins and transitive dependencies, apply
+  converter settings/kind gates/skip rules, use the CDN spec and source caches, then materialize supported binary,
+  ObjC/C/C++, Swift, and mixed pods with the existing converters. Unsupported and failed pods must retain their
+  specified reason and dependency path. Done when fixture tests cover one end-to-end graph per enabled kind, a shared
+  pod with subspec union, a lock pin, an unsupported pod, an offline cache hit, and a conversion/download failure.
+- [ ] **T521** Wire preparation into the normal product flows. Provide the production `PodPackageProvider`, construct it
+  from CLI composition/configuration, and call it from `xcross ios prepare` and Flutter build/run. Preserve converter-off
+  behavior; do not make status/check perform network or conversion work. Done when command/build integration tests show
+  preparation runs in the intended modes, respects the switch, and status/check remain cache-only.
+- [ ] **T522** Complete build-graph integration. Feed resolved package paths, pod-to-module aliases, graph identity,
+  resources, and dependency relationships into plugin drafts, SwiftPM staging/build/search paths, generated plugin
+  linking, release checks, and the pods report. Ensure a failed pod excludes only the affected plugins and that fallback
+  rebuilds once with a consistent graph. Done when integration tests build a plugin using a converted pod, resolve a
+  transitive pod package, verify resources and binary search paths, verify fingerprint invalidation/reuse, and exercise
+  fallback and strict/distribution behavior.
+- [ ] **T523** Resolve the Studio requirement **T507**. Implement and test the warning card/report flow in the Studio
+  repository, or explicitly revise Feature 046 scope and create a linked follow-up before claiming AC-046-34 complete.
+  Done when the chosen scope is reflected in the spec/PR and the widget/report-flow acceptance evidence exists for any
+  included Studio work.
+- [ ] **T524** Restore a consistent Dart SDK/build-hook environment, then run the focused pod suites, relevant XCross
+  integration tests, repository analyzer, and release gate. Record fresh commands/results separately from the 2026-11-16
+  history. Done when all required automated checks complete successfully or failures are fixed and rerun.
+- [ ] **T525** Re-run the regression and P1–P4 probe matrix on native Windows and Linux hosts. Record actual build and
+  runtime results separately in `device-check.md`; run the real-device plugin calls and applicable release checks where
+  hardware/tooling is available. Unavailable host/device/App Store checks remain `not run`. Done when every required
+  matrix row has honest evidence and no unavailable row is marked passed.
+- [ ] **T526** Audit and reconcile historical task/evidence claims, including TX2/T511 Linux rows and T519 device status.
+  Correct any row whose `passed` label is unsupported by the recorded host/device evidence; do not erase historical
+  dates or turn an unavailable run into a pass. Done when task checkboxes, `device-check.md`, and the PR checklist agree.
+- [ ] **T527** Recheck upstream PR dependencies before preparing the public PR. Feature 046 depends on the SwiftPM
+  override work in upstream #238 and podspec draft work in #249; use a stacked/draft PR or update the base/dependency
+  statement if they have not merged. Keep optional T509/T510 out of required scope unless separately approved.
+  Done when the PR diff is focused, dependency relationship is explicit, and no unrelated fork history is included.
+
 ### PR validation checklist
 
-Run and record these checks as part of preparing/reviewing the PR. The PR is the checkpoint for validating the claims
-below; this checklist does not block creating the PR. Report failures or unavailable hardware/platforms clearly, and
-do not mark them passed without evidence.
+Run and record these checks before opening the feature PR. Report failures or unavailable hardware/platforms clearly,
+and do not mark them passed without evidence.
 
 - [ ] Run focused converter tests in `packages/studio_ext/test/shared/pods/` and relevant xcross integration tests.
 - [ ] Run the repository analyzer and record the command and result.

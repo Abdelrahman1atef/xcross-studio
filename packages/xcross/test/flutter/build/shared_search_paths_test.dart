@@ -214,34 +214,35 @@ void main() {
     expect(reader.linkArchivesIntoPluginsProduct(scratch, const []), isFalse);
   });
 
-  test('AC-046-8 scans converted pod xcframeworks under Packages/pod-X', () {
-    final scratch = p.join(root.path, 'scratch_pod');
-    final podXcfwk = p.join(
-      scratch,
-      'Packages',
-      'pod-WebRTC-SDK',
-      'Frameworks',
-      'WebRTC.xcframework',
-    );
-    write(
-      p.join(podXcfwk, 'Info.plist'),
-      _plist('ios-arm64', 'WebRTC.framework'),
-    );
-    Directory(
-      p.join(podXcfwk, 'ios-arm64', 'WebRTC.framework'),
-    ).createSync(recursive: true);
+  test(
+    'AC-046-8 scans converted pod xcframeworks from explicit package roots',
+    () {
+      final scratch = p.join(root.path, 'scratch_pod');
+      final podPackage = p.join(root.path, 'Packages', 'pod-WebRTC-SDK');
+      final podXcfwk = p.join(podPackage, 'Frameworks', 'WebRTC.xcframework');
+      write(
+        p.join(podXcfwk, 'Info.plist'),
+        _plist('ios-arm64', 'WebRTC.framework'),
+      );
+      Directory(
+        p.join(podXcfwk, 'ios-arm64', 'WebRTC.framework'),
+      ).createSync(recursive: true);
 
-    final host = MacOSHost();
-    final paths = SwiftPmSharedSearchPaths(
-      fileSystem: const IoArtifactFileSystem(),
-      targetPolicy: IPhoneFlutterTarget(IPhoneTarget(host)),
-    );
+      final host = MacOSHost();
+      final paths = SwiftPmSharedSearchPaths(
+        fileSystem: const IoArtifactFileSystem(),
+        targetPolicy: IPhoneFlutterTarget(IPhoneTarget(host)),
+      );
 
-    final xcfwks = paths.xcframeworks(scratch);
-    expect(xcfwks, contains(podXcfwk));
+      final xcfwks = paths.xcframeworks(
+        scratch,
+        packageDirectories: [podPackage],
+      );
+      expect(xcfwks, contains(podXcfwk));
 
-    final args = paths.arguments(scratch);
-    final slice = p.join(podXcfwk, 'ios-arm64');
-    expect(args, contains('-F$slice'));
-  });
+      final args = paths.arguments(scratch, packageDirectories: [podPackage]);
+      final slice = p.join(podXcfwk, 'ios-arm64');
+      expect(args, contains('-F$slice'));
+    },
+  );
 }

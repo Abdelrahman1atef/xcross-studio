@@ -24,6 +24,7 @@ import 'package:xcross/src/shared/flutter/build/ios_bundle_id.dart';
 import 'package:xcross/src/shared/flutter/build/ios_bundle_resources.dart';
 import 'package:xcross/src/shared/flutter/build/ios_engine_cache.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
+import 'package:xcross/src/shared/flutter/build/pod_package_build.dart';
 import 'package:xcross/src/shared/flutter/flutter_build_options_resolver.dart';
 import 'package:xcross/src/shared/flutter/flutter_framework_copier.dart';
 import 'package:xcross/src/shared/flutter/flutter_project_resolver.dart';
@@ -73,6 +74,7 @@ final class FlutterBuildRuntime<T extends PlatformHostInterface> {
     required this.sdkRepository,
     required this.toolchain,
     required this.plugins,
+    this.podPackageProvider,
     required this.downloader,
     required this.resolution,
     this.aotCompilers,
@@ -186,6 +188,7 @@ final class FlutterBuildRuntime<T extends PlatformHostInterface> {
   T get host => target.host;
   final ProcessRunner<T> runner;
   final GeneratedPluginsPackage<T> plugins;
+  final PodPackageProvider? podPackageProvider;
   final Downloader downloader;
   final DarwinSdkRepository<T> sdkRepository;
   final DarwinToolchainResolver<T> toolchain;
