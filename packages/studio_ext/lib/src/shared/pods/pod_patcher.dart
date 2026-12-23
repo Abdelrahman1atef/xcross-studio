@@ -28,6 +28,21 @@ final class PodPatchRecord {
   };
 }
 
+/// The header [source] with the podspec's own macros ([defines]) set in it
+/// where it uses them, or null when it uses none. They are flags of the
+/// target itself, and other targets read its headers too
+/// (`#if GPB_USE_PROTOBUF_FRAMEWORK_IMPORTS`, flutter_blue 0.8.0 and its pod
+/// Protobuf 3.11.4).
+@internal
+String? patchHeaderDefines(String source, Map<String, String?> defines) {
+  final used = [
+    for (final MapEntry(:key, :value) in defines.entries)
+      if (RegExp('\\b${RegExp.escape(key)}\\b').hasMatch(source))
+        '#ifndef $key\n#define $key ${value ?? '1'}\n#endif\n',
+  ];
+  return used.isEmpty ? null : '${used.join()}$source';
+}
+
 /// Rewrites SWIFT_PACKAGE conditions so converted pods take the CocoaPods branch (§8.9.1).
 @internal
 final class PodSwiftPackagePatcher {
@@ -78,6 +93,7 @@ final class PodSwiftPackagePatcher {
   List<PodPatchRecord> patchFiles(
     Iterable<File> files, {
     String? baseDirectory,
+    Map<String, String?> headerDefines = const {},
   }) {
     final allPatches = <PodPatchRecord>[];
     for (final file in files) {
@@ -87,10 +103,24 @@ final class PodSwiftPackagePatcher {
           ? p.relative(file.path, from: baseDirectory)
           : file.path;
       final result = patchContent(text, relPath);
-      if (result.patches.isNotEmpty) {
-        file.writeAsStringSync(result.content);
-        allPatches.addAll(result.patches);
-      }
+      final defined = p.extension(relPath) == '.swift'
+          ? null
+          : patchHeaderDefines(result.content, headerDefines);
+      if (result.patches.isEmpty && defined == null) continue;
+      file.writeAsStringSync(defined ?? result.content);
+      allPatches.addAll([
+        ...result.patches,
+        if (defined != null)
+          PodPatchRecord(
+            file: relPath.replaceAll(r'\', '/'),
+            kind: 'user_target_macro',
+            original: '',
+            replacement: defined.substring(
+              0,
+              defined.length - result.content.length,
+            ),
+          ),
+      ]);
     }
     return allPatches;
   }

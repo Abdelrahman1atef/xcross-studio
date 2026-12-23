@@ -91,6 +91,30 @@ void main() {
     },
   );
 
+  test('AC-046-17 translations keep their .lproj folder', () {
+    File strings(String language) =>
+        File(path.join(tempDir.path, 'src', '$language.lproj', 'UI.strings'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(language);
+    final files = [strings('en'), strings('ar')];
+    final destination = Directory(path.join(tempDir.path, 'AppRoot'))
+      ..createSync();
+    resources.stageResources(
+      pod: 'DropIn',
+      destination: destination,
+      resourceBundles: {'DropIn-Localization': files},
+      plainResources: files,
+    );
+    for (final root in ['DropIn-Localization.bundle', '']) {
+      for (final language in ['en', 'ar']) {
+        final staged = File(
+          path.join(destination.path, root, '$language.lproj', 'UI.strings'),
+        );
+        expect(staged.readAsStringSync(), language);
+      }
+    }
+  });
+
   test('AC-046-8 throws PodResourceClash on collision', () {
     final file1 = File(path.join(tempDir.path, 'icon.png'))
       ..writeAsBytesSync([1]);

@@ -93,7 +93,7 @@ final class PodResources {
 
       // Copy files into bundle
       for (final file in entry.value) {
-        final fileName = path.basename(file.path);
+        final fileName = _stagedName(file.path);
         if (PodResourceCompilerCheck.checkUncompiled(file.path)
             case final ext?) {
           throw PodUncompiledResource(pod, fileName, ext);
@@ -103,13 +103,13 @@ final class PodResources {
           throw PodResourceClash(pod, targetRelative);
         }
         claimed.add(targetRelative);
-        file.copySync(path.join(bundleDir.path, fileName));
+        _copy(file, path.join(bundleDir.path, fileName));
       }
     }
 
     // 2. Process plain resources
     for (final file in plainResources) {
-      final fileName = path.basename(file.path);
+      final fileName = _stagedName(file.path);
       if (PodResourceCompilerCheck.checkUncompiled(file.path) case final ext?) {
         throw PodUncompiledResource(pod, fileName, ext);
       }
@@ -131,11 +131,34 @@ final class PodResources {
           throw PodResourceClash(pod, fileName);
         }
         claimed.add(fileName);
-        file.copySync(path.join(destination.path, fileName));
+        _copy(file, path.join(destination.path, fileName));
       }
     }
 
     return claimed;
+  }
+
+  /// The name a resource keeps: a translation keeps its language folder
+  /// (`en.lproj/X.strings`), as Xcode does; a file of a shipped bundle its
+  /// path from that bundle on (GooglePlaces 9.4.1 packs `GooglePlaces.bundle`
+  /// in `GooglePlacesResources.bundle`); any other file only its own name.
+  static String _stagedName(String filePath) {
+    final parts = path.split(filePath);
+    final folders = parts.sublist(0, parts.length - 1);
+    final bundle = folders.indexWhere(
+      (part) => part.toLowerCase().endsWith('.bundle'),
+    );
+    final kept = bundle >= 0
+        ? bundle
+        : folders.lastIndexWhere(
+            (part) => part.toLowerCase().endsWith('.lproj'),
+          );
+    return kept < 0 ? parts.last : path.joinAll(parts.sublist(kept));
+  }
+
+  void _copy(File file, String target) {
+    directoryFactory(path.dirname(target)).createSync(recursive: true);
+    file.copySync(target);
   }
 
   String _bundleInfoPlist(String bundleKey) =>

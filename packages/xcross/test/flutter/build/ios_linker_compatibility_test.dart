@@ -12,6 +12,10 @@ void main() {
       '-Xlinker',
       '-Xswiftc',
       '-no_objc_category_merging',
+      '-Xswiftc',
+      '-Xlinker',
+      '-Xswiftc',
+      '-no_objc_relative_method_lists',
     ]);
     expect(objectiveCSmallStubSwiftDriverArguments, [
       '-Xswiftc',

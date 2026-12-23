@@ -82,6 +82,8 @@ final class PodBinaryManifest {
     required String module,
     required List<String> frameworks,
     PodBinaryLinkSettings linker = const PodBinaryLinkSettings(),
+    String? iosDeploymentTarget,
+    Map<String, String> dependencies = const {},
   }) {
     if (!RegExp(r'^[A-Za-z0-9_.+-]+$').hasMatch(pod)) {
       throw ArgumentError.value(pod, 'pod', 'Invalid pod name');
@@ -115,16 +117,30 @@ final class PodBinaryManifest {
     final linkerSettings = <String>[
       for (final framework in linker.frameworks.toSet())
         '.linkedFramework(${jsonEncode(framework)})',
+      // Linker unsafeFlags reach the Swift driver, which does not know
+      // -weak_framework: pass it through to the linker (TensorFlowLiteC
+      // 2.17.0 weak-links Metal; found by a real build, 2026-12-21).
       for (final framework in linker.weakFrameworks.toSet())
-        '.unsafeFlags(["-weak_framework", ${jsonEncode(framework)}])',
+        '.unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", '
+            '${jsonEncode(framework)}])',
       for (final library in linker.libraries.toSet())
         '.linkedLibrary(${jsonEncode(library)})',
     ];
+    // A binary target cannot depend on anything, so its wrapper carries the
+    // pods the vendor's code links against (GoogleMLKit, 2026-12-22).
+    final pods = dependencies.keys.toList()..sort();
+    final products = [
+      for (final dependency in pods)
+        '.product(name: ${jsonEncode(dependencies[dependency])}, '
+            'package: ${jsonEncode('pod-$dependency')})',
+    ];
     targets.add(
-      '    .target(name: ${jsonEncode(wrapper)}, path: "Sources/$wrapper"'
+      '    .target(name: ${jsonEncode(wrapper)}, '
+      '${products.isEmpty ? '' : 'dependencies: [${products.join(', ')}], '}'
+      'path: "Sources/$wrapper"'
       '${linkerSettings.isEmpty ? '' : ', linkerSettings: [${linkerSettings.join(', ')}]'})',
     );
-    final products = [...binaryNames, wrapper].map(jsonEncode).join(', ');
+    final libraryTargets = [...binaryNames, wrapper].map(jsonEncode).join(', ');
     return [
       '// swift-tools-version: 5.9',
       '// xcross: pod-converter v1',
@@ -132,7 +148,11 @@ final class PodBinaryManifest {
       '',
       'let package = Package(',
       '  name: ${jsonEncode('pod-$pod')},',
-      '  products: [.library(name: ${jsonEncode(module)}, targets: [$products])],',
+      if (iosDeploymentTarget != null)
+        '  platforms: [.iOS(${jsonEncode(iosDeploymentTarget)})],',
+      '  products: [.library(name: ${jsonEncode(module)}, targets: [$libraryTargets])],',
+      if (pods.isNotEmpty)
+        '  dependencies: [${pods.map((dependency) => '.package(name: ${jsonEncode('pod-$dependency')}, path: ${jsonEncode('../pod-$dependency')})').join(', ')}],',
       '  targets: [',
       targets.join(',\n'),
       '  ]',

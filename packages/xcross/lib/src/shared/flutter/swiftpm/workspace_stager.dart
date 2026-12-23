@@ -121,6 +121,7 @@ final class SwiftPmWorkspaceStager<T extends PlatformHostInterface> {
         swiftPmArtifactJunctionCapability: swiftPmArtifactJunctionCapability,
         packageLocalArtifactJunctionCapability:
             packageLocalArtifactJunctionCapability,
+        iosDeploymentTarget: deploymentTarget.version,
       );
     }
     await checkPinConflicts(plugins, pluginPackageDirs, outputDir: outputDir);

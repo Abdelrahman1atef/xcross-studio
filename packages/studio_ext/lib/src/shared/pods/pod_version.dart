@@ -9,6 +9,15 @@ final class PodVersion implements Comparable<PodVersion> {
     }
   }
 
+  /// The version, or null when [value] is not one CocoaPods accepts.
+  static PodVersion? tryParse(String value) {
+    try {
+      return PodVersion(value);
+    } on FormatException {
+      return null;
+    }
+  }
+
   final String source;
   final List<Object> segments;
 
@@ -46,12 +55,13 @@ final class PodVersion implements Comparable<PodVersion> {
   }
 
   static List<Object> _segments(String value) {
-    if (!RegExp(r'^\d+(?:[.\-]?[a-zA-Z0-9]+)*$').hasMatch(value)) {
-      throw FormatException('Invalid pod version: $value');
-    }
-    return RegExp(r'\d+|[a-zA-Z]+').allMatches(value.toLowerCase()).map((
-      match,
-    ) {
+    final match = RegExp(
+      r'^(\d+(?:[.\-]?[a-zA-Z0-9]+)*)(?:\+[0-9a-zA-Z\-]+(?:\.[0-9a-zA-Z\-]+)*)?$',
+    ).firstMatch(value);
+    if (match == null) throw FormatException('Invalid pod version: $value');
+    // Build metadata (`+20220303`) does not take part in comparisons.
+    final compared = match.group(1)!.toLowerCase();
+    return RegExp(r'\d+|[a-zA-Z]+').allMatches(compared).map((match) {
       final part = match.group(0)!;
       return int.tryParse(part) ?? part;
     }).toList();

@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'package:studio_ext/shared/plugins/permission_macros.dart';
 import 'package:studio_ext/shared/plugins/plugin_command.dart';
 import 'package:studio_ext/shared/plugins/plugin_status.dart';
+import 'package:studio_ext/shared/pods/pod_conversion_coordinator.dart'; // studio: 046
 
 /// How one step ended.
 enum PrepareState {
@@ -208,10 +209,14 @@ final class IosPrepare {
     required this.paths,
     this.pubGet,
     this.environment = const {},
+    this.pods,
   });
 
   final HostFileSystemInterface fileSystem;
   final p.Context paths;
+
+  /// studio: 046 — the CocoaPods converter; null when it is off.
+  final PodConversionCoordinator? pods;
 
   /// `null` skips `flutter pub get`.
   final PubGet? pubGet;
@@ -256,7 +261,8 @@ final class IosPrepare {
       return PrepareReport(steps: steps, strict: strict);
     }
 
-    final plugins = _plugins(project);
+    final converted = await _pods(project, steps);
+    final plugins = _plugins(project, convertedPods: converted);
     if (plugins == null) {
       steps.add(
         const PrepareStep(
@@ -306,6 +312,79 @@ final class IosPrepare {
       permissionMacros: settings.macros,
       strict: strict,
     );
+  }
+
+  /// studio: 046 — plan §13: `ios prepare` downloads and converts the pods of
+  /// podspec-only plugins, so drafts can link them. Returns the converted
+  /// pods by name with their module; adds a `pods` step when there were any.
+  Future<Map<String, String>> _pods(
+    String project,
+    List<PrepareStep> steps,
+  ) async {
+    final converter = pods;
+    if (converter == null) return const {};
+    final projectPlugins = ProjectPlugins(fileSystem, paths);
+    final List<ProjectPlugin> all;
+    try {
+      all = projectPlugins.read(project);
+    } on PluginFailure {
+      return const {};
+    }
+    final podspecs = {
+      for (final plugin in all)
+        if (projectPlugins.hasPodspec(plugin) &&
+            !projectPlugins.hasSwiftPackage(plugin))
+          plugin.name: projectPlugins.podspecPath(plugin),
+    };
+    if (podspecs.isEmpty) return const {};
+    final PodConversionPlan plan;
+    try {
+      plan = await converter.prepare(
+        projectRoot: project,
+        iosDeploymentTarget: _settings(project).deploymentTarget ?? '13.0',
+        pluginPodspecs: podspecs,
+      );
+    } on Object catch (error) {
+      steps.add(
+        PrepareStep(
+          'pods',
+          'Pods',
+          PrepareState.warning,
+          'Converting CocoaPods pods failed: $error',
+        ),
+      );
+      return const {};
+    }
+    final converted = {
+      for (final pod in plan.pods.values)
+        if (pod.classification == 'converted' && pod.module != null)
+          pod.name: pod.module!,
+    };
+    if (plan.pods.isEmpty) return converted;
+    final reports = plan.reports();
+    final detail = [
+      '${converted.length} pod${converted.length == 1 ? '' : 's'} built '
+          'from CocoaPods specs',
+      for (final report in reports)
+        '${report.plugin} is left out: pod ${report.pod} '
+            '(${report.reason}${report.detail == null ? '' : ': ${report.detail}'})',
+      ...plan.warnings,
+    ].join('; ');
+    steps.add(
+      PrepareStep(
+        'pods',
+        'Pods',
+        reports.isEmpty && plan.warnings.isEmpty
+            ? PrepareState.ok
+            : PrepareState.warning,
+        '$detail.',
+        hint: reports.isEmpty
+            ? null
+            : 'After a build, xcross pods report shows each one ready to '
+                  'send; XCROSS_POD_SKIP=<Pod> leaves a pod out on purpose.',
+      ),
+    );
+    return converted;
   }
 
   Future<PrepareStep> _dependencies(String project) async {
@@ -360,7 +439,10 @@ final class IosPrepare {
 
   /// Classifies every plugin, drafting a Package.swift for podspec-only ones
   /// (what a build does first). Null when the plugin list cannot be read.
-  List<PreparedPlugin>? _plugins(String project) {
+  List<PreparedPlugin>? _plugins(
+    String project, {
+    Map<String, String> convertedPods = const {},
+  }) {
     final projectPlugins = ProjectPlugins(fileSystem, paths);
     final writer = PluginDraftWriter(projectPlugins);
     final List<ProjectPlugin> all;
@@ -370,7 +452,11 @@ final class IosPrepare {
       return null;
     }
     final drafts = environment['XCROSS_PLUGIN_DRAFTS'] != 'off';
-    final unknownByName = writer.unknownPodsOf(project, all);
+    final unknownByName = writer.unknownPodsOf(
+      project,
+      all,
+      convertedPods: convertedPods,
+    );
     final status = {
       for (final entry in readPluginStatus(projectPlugins, project))
         entry.name: entry,
@@ -414,7 +500,8 @@ final class IosPrepare {
       } else {
         try {
           final unknown =
-              unknownByName[plugin.name] ?? writer.unknownPods(plugin);
+              unknownByName[plugin.name] ??
+              writer.unknownPods(plugin, convertedPods: convertedPods);
           if (unknown.isNotEmpty) {
             result.add(
               make(
@@ -436,6 +523,7 @@ final class IosPrepare {
             final written = writer.write(
               plugin,
               base: paths.join(project, 'xcross_overrides'),
+              convertedPods: convertedPods,
             );
             result.add(
               make(
@@ -523,6 +611,7 @@ final class IosCommand extends Command<void> {
     required void Function(String) write,
     required Map<String, String> environment,
     PubGet? pubGet,
+    PodConversionCoordinator? pods,
   }) {
     addSubcommand(
       IosPrepareCommand(
@@ -532,6 +621,7 @@ final class IosCommand extends Command<void> {
         write: write,
         environment: environment,
         pubGet: pubGet,
+        pods: pods,
       ),
     );
   }
@@ -552,6 +642,7 @@ final class IosPrepareCommand extends Command<void> {
     required this.write,
     required this.environment,
     this.pubGet,
+    this.pods,
   }) {
     argParser
       ..addOption('project', help: 'Flutter project folder (default: here).')
@@ -579,6 +670,9 @@ final class IosPrepareCommand extends Command<void> {
   final Map<String, String> environment;
   final PubGet? pubGet;
 
+  /// studio: 046 — the CocoaPods converter; null when it is off.
+  final PodConversionCoordinator? pods;
+
   @override
   String get name => 'prepare';
 
@@ -602,6 +696,7 @@ final class IosPrepareCommand extends Command<void> {
       paths: paths,
       environment: environment,
       pubGet: results.flag('pub') ? pubGet : null,
+      pods: pods,
     ).run(project, strict: results.flag('strict'));
     write(
       results.flag('json')

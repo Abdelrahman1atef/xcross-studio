@@ -111,12 +111,25 @@ final class PodCache {
         await lock.create(exclusive: true);
         await lock.writeAsString(marker);
         break;
-      } on FileSystemException {
-        if (!lock.existsSync()) rethrow;
-        final owner = int.tryParse(lock.readAsStringSync().split(':').first);
+      } on FileSystemException catch (error) {
+        if (!lock.existsSync()) {
+          // Its owner released it between the two calls. Try again.
+          if (error is PathExistsException) continue;
+          rethrow;
+        }
+        final String held;
+        final DateTime written;
+        try {
+          held = lock.readAsStringSync();
+          written = lock.lastModifiedSync();
+        } on FileSystemException {
+          // Windows: the owner is still writing (or deleting) it. Try again.
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          continue;
+        }
+        final owner = int.tryParse(held.split(':').first);
         if (owner == null &&
-            DateTime.now().difference(lock.lastModifiedSync()) <
-                const Duration(seconds: 5)) {
+            DateTime.now().difference(written) < const Duration(seconds: 5)) {
           await Future<void>.delayed(const Duration(milliseconds: 100));
           continue;
         }
@@ -138,8 +151,13 @@ final class PodCache {
     try {
       return await work();
     } finally {
-      if (lock.existsSync() && lock.readAsStringSync() == marker) {
-        await lock.delete();
+      try {
+        if (lock.existsSync() && lock.readAsStringSync() == marker) {
+          await lock.delete();
+        }
+      } on FileSystemException {
+        // Another waiter is reading it; it sees our process and waits, or
+        // takes the stale lock over when this process has ended.
       }
     }
   }

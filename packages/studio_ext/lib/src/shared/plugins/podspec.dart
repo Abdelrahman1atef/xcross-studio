@@ -31,12 +31,34 @@ final class Podspec {
     this.deploymentTarget,
     this.resourceBundles = const {},
     this.resources = const [],
+    this.defines = const {},
+    this.noArcSourceFiles = const [],
   });
+
+  /// [text] with `dependency 'Pod', name` given the string `name` was set to
+  /// (`stripe_version = '~> 23.30.0'`, stripe_ios 11.3.0). Without it the pod
+  /// has no requirement, and every release of it is tried.
+  static String _inlineRequirements(String text) {
+    final strings = {
+      for (final match in RegExp(
+        r'''^[ \t]*(\w+)[ \t]*=[ \t]*('[^'\n]*'|"[^"#\n]*")[ \t]*\r?$''',
+        multiLine: true,
+      ).allMatches(text))
+        match.group(1)!: match.group(2)!,
+    };
+    if (strings.isEmpty) return text;
+    return text.replaceAllMapped(
+      RegExp(
+        r'''(\.dependency\s*\(?\s*['"][^'"]+['"]\s*,\s*)([A-Za-z_]\w*)\b''',
+      ),
+      (match) => '${match[1]}${strings[match[2]] ?? match[2]}',
+    );
+  }
 
   /// Parses podspec Ruby [source]. Unknown statements are ignored; macOS-only
   /// (`s.osx.…`) statements are skipped.
   factory Podspec.parse(String source) {
-    final text = _stripComments(source);
+    final text = _inlineRequirements(_stripComments(source));
     final variable =
         RegExp(
           r'Pod::Spec\.new\s+do\s*\|\s*(\w+)\s*\|',
@@ -102,6 +124,16 @@ final class Podspec {
     final subspecBundles = <String, List<String>>{};
     final ownSubspecNames = <String>{};
 
+    // `requires_arc = false`; a subspec inherits it unless it sets its own.
+    bool? requiresArc(String variable, String block) => switch (RegExp(
+      '(?<![\\w.])$variable\\.(?:ios\\.)?requires_arc\\s*=\\s*(true|false)\\b',
+    ).firstMatch(block)?.group(1)) {
+      final value? => value == 'true',
+      null => null,
+    };
+    final rootArc = requiresArc(v, text) ?? true;
+    final noArcSourceFiles = [if (!rootArc) ...values('source_files')];
+
     final subspecHeaderRegex = RegExp(
       '(?<![\\w.])$v\\.subspec\\s+[\'"]([^\'"]+)[\'"]\\s+do\\s*\\|\\s*(\\w+)\\s*\\|',
     );
@@ -129,6 +161,9 @@ final class Podspec {
       }
 
       subspecSourceFiles.addAll(subValues('source_files'));
+      if (!(requiresArc(sv, blockText) ?? rootArc)) {
+        noArcSourceFiles.addAll(subValues('source_files'));
+      }
       subspecPublicHeaders.addAll(subValues('public_header_files'));
       subspecExcludeFiles.addAll(subValues('exclude_files'));
       subspecFrameworks.addAll([
@@ -225,6 +260,8 @@ final class Podspec {
         ...values('resource'),
         ...subspecResources,
       ],
+      defines: _definitions(text, v),
+      noArcSourceFiles: noArcSourceFiles,
     );
   }
 
@@ -242,6 +279,34 @@ final class Podspec {
   final String? deploymentTarget;
   final Map<String, List<String>> resourceBundles;
   final List<String> resources;
+
+  /// The macros of `pod_target_xcconfig`'s unconditional
+  /// `GCC_PREPROCESSOR_DEFINITIONS`; a macro without a value maps to null.
+  final Map<String, String?> defines;
+
+  /// The `source_files` patterns that build without ARC
+  /// (`requires_arc = false`), as generated Protobuf code needs.
+  final List<String> noArcSourceFiles;
+
+  static Map<String, String?> _definitions(String text, String variable) {
+    final out = <String, String?>{};
+    for (final match in RegExp(
+      '(?<![\\w.])$variable\\.(?:ios\\.)?(?:pod_target_)?xcconfig\\s*=\\s*',
+    ).allMatches(text)) {
+      final setting = RegExp(
+        r"""['"]GCC_PREPROCESSOR_DEFINITIONS['"]\s*=>\s*(?:'([^']*)'|"([^"]*)")""",
+      ).firstMatch(_valueAt(text, match.end));
+      final value = setting?.group(1) ?? setting?.group(2) ?? '';
+      for (final word in value.split(RegExp(r'\s+'))) {
+        // `$(inherited)`, variables and quoted values are not plain macros.
+        final macro = RegExp(
+          r'^([A-Za-z_]\w*)(?:=([\w.+-]*))?$',
+        ).firstMatch(word);
+        if (macro != null) out[macro.group(1)!] = macro.group(2);
+      }
+    }
+    return out;
+  }
 
   /// [source] without Ruby `#` comments (outside quotes).
   static String _stripComments(String source) {

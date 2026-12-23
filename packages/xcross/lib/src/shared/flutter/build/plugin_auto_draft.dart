@@ -37,6 +37,8 @@ final class PluginAutoDraft {
   Set<String> draftMissing(
     List<IosPlugin> plugins, {
     Map<String, String> convertedPods = const {},
+    // studio: 046 — plugins a pod warning already explained (plan §12.1).
+    Set<String> reported = const {},
   }) {
     if (environment[switchName] == 'off') return const {};
     final writer = PluginDraftWriter(ProjectPlugins(fileSystem, paths));
@@ -76,6 +78,7 @@ final class PluginAutoDraft {
           writer.unknownPods(target, convertedPods: convertedPods);
       if (unknown.isNotEmpty) {
         undraftable.add(target.name);
+        if (reported.contains(target.name)) continue;
         warnings.warn(
           XcrossCodes.buildPluginUnknownPods,
           subject: target.name,

@@ -164,6 +164,26 @@ abstract final class XcrossCodes {
     'Set XCROSS_POD_CONVERTER=on to use a Package.swift that depends on '
         'converted pods.',
   );
+  // studio: 046 — plan §12; the reason code stays in pods-report.json.
+  static const buildPodUnsupported = DiagnosticCode(
+    'build.pod_unsupported',
+    'See every left-out plugin with `xcross pods report`; '
+        'XCROSS_POD_SKIP=<Pod> leaves a pod out on purpose.',
+  );
+  static const podLockStale = DiagnosticCode(
+    'pod.lock_stale',
+    'Run pod install on a Mac to refresh Podfile.lock, or delete its pin.',
+  );
+  static const podResourceClash = DiagnosticCode(
+    'pod.resource_clash',
+    'Rename the app file, or set XCROSS_POD_SKIP=<Pod> if the pod is not '
+        'needed; a resource is never copied over another one.',
+  );
+  static const podCompileFailed = DiagnosticCode(
+    'pod.compile_failed',
+    'The plugin is left out after one rebuild. Set XCROSS_POD_SKIP=<Pod> to '
+        'skip the pod on purpose, and send `xcross pods report <Pod>`.',
+  );
   // studio: 007
   static const buildRunnerProjectFailed = DiagnosticCode(
     'build.runner_project_failed',
@@ -261,6 +281,10 @@ abstract final class XcrossCodes {
     buildPluginOverrideApplied, // studio: 006
     buildPluginOverrideInvalid,
     podConverterOff, // studio: 046
+    buildPodUnsupported,
+    podLockStale,
+    podResourceClash,
+    podCompileFailed,
     buildPluginDrafted, // studio: 025
     buildPluginUnknownPods,
     buildPluginPinConflict, // studio: 045

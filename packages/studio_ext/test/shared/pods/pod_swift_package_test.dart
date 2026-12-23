@@ -94,7 +94,7 @@ void main() {
         expect(
           text,
           contains(
-            '.library(name: "pod-TensorFlowLiteSwift", targets: ["TensorFlowLiteSwift"])',
+            '.library(name: "TensorFlowLiteSwift", targets: ["TensorFlowLiteSwift"])',
           ),
         );
         expect(

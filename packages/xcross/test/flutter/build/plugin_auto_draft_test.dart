@@ -104,6 +104,23 @@ void main() {
     expect(text, isNot(contains('[build.plugin_drafted]')));
   });
 
+  test('AC-046-522 a plugin a pod warning already explained is left out '
+      'without a second warning', () {
+    final foo = plugin('foo', pods: "  s.dependency 'GhostSDK'\n");
+    final left = PluginAutoDraft(
+      fileSystem: fs,
+      paths: p.context,
+      projectRoot: project,
+      locator: locator(),
+      warnings: warnings(),
+      environment: const {},
+    ).draftMissing([foo], reported: {'foo'});
+
+    expect(left, {'foo'});
+    expect(File(draftPath('foo')).existsSync(), isFalse);
+    expect(log.messages.join('\n'), isNot(contains('plugin_unknown_pods')));
+  });
+
   test('AC-046-18 a converted pod is added as a local package dependency', () {
     final foo = plugin('foo', pods: "  s.dependency 'ConvertedSDK'\n");
     expect(

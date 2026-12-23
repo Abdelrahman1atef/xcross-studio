@@ -17,6 +17,7 @@ import 'package:studio_ext/shared/plugins/readiness/plugin_verdict.dart'; // stu
 import 'package:studio_ext/shared/pods/pod_graph_planner.dart'; // studio: 046
 import 'package:studio_ext/src/shared/plugins/package_swift_draft.dart';
 import 'package:studio_ext/src/shared/plugins/podspec.dart';
+import 'package:studio_ext/src/shared/pods/pod_patcher.dart';
 
 /// `xcross plugin`: the project's iOS plugins and Package.swift overrides.
 final class PluginCommand extends Command<void> {
@@ -460,9 +461,10 @@ final class PluginDraftWriter {
         };
       } on Object catch (_) {}
     }
+    final spec = _spec(target);
     final draft = draftPackageSwift(
       plugin: name,
-      spec: _spec(target),
+      spec: spec,
       files: plugins.platformFiles(target),
       pluginVersion: target.version,
       defines: macrosFor(target, project),
@@ -529,6 +531,13 @@ final class PluginDraftWriter {
           text = located;
         }
       }
+      if (extension == '.h') {
+        final defined = patchHeaderDefines(text, spec.defines);
+        if (defined != null) {
+          reasons.add("the podspec's macros");
+          text = defined;
+        }
+      }
       final flat = patchFlatHeaderImports(text, draft.flatHeaderModules);
       if (flat != null) {
         reasons.add(
@@ -563,13 +572,19 @@ final class PluginDraftWriter {
       );
       if (!source.existsSync()) continue;
       final original = source.readAsStringSync();
-      final text = patchImplicitImports(original);
+      final implicit = patchImplicitImports(original);
+      final halves = patchSwiftHalfImports(
+        implicit ?? original,
+        convertedPods.values,
+      );
+      final text = halves ?? implicit;
       if (text == null) continue;
       final copy = fs.file(paths.joinAll([folder, ...relative.split('/')]));
       copy.parent.createSync(recursive: true);
       copy.writeAsStringSync(text);
       patched[relative] = [
         for (final module in implicitImports(original)) 'import $module',
+        if (halves != null) "the Swift half of the plugin's pods",
       ].join(', ');
     }
     for (final MapEntry(key: from, value: to) in draft.resourceCopies.entries) {

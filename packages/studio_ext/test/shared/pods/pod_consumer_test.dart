@@ -63,6 +63,21 @@ void main() {
     expect(view.selectedSubspecs, ['Core']);
   });
 
+  test('AC-046-5 list attributes of several subspecs add up', () {
+    final view = consumer.build(
+      {
+        'name': 'TensorFlowLiteC',
+        'libraries': 'c++',
+        'subspecs': [
+          {'name': 'CoreML', 'weak_frameworks': 'CoreML'},
+          {'name': 'Metal', 'weak_frameworks': 'Metal'},
+        ],
+      },
+      selected: ['CoreML', 'Metal'],
+    );
+    expect(view.attributes['weak_frameworks'], ['CoreML', 'Metal']);
+  });
+
   test('AC-046-5 selects defaults or none', () {
     final root = <String, Object?>{
       'name': 'Example',

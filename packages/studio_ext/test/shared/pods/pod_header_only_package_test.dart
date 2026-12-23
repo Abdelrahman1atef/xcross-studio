@@ -71,7 +71,7 @@ framework module GoogleMLKit {
       expect(manifest, contains('platforms: [.iOS("13.0")]'));
       expect(
         manifest,
-        contains('.library(name: "pod-GoogleMLKit", targets: ["GoogleMLKit"])'),
+        contains('.library(name: "GoogleMLKit", targets: ["GoogleMLKit"])'),
       );
       expect(
         manifest,
@@ -84,6 +84,11 @@ framework module GoogleMLKit {
         contains(
           '.package(name: "pod-MLKitCommon", path: "../pod-MLKitCommon")',
         ),
+      );
+      // Products are named after the module, like binary pods and drafts.
+      expect(
+        manifest,
+        contains('.product(name: "MLKitVision", package: "pod-MLKitVision")'),
       );
       expect(
         manifest,
@@ -102,7 +107,12 @@ framework module GoogleMLKit {
         p.join(pkgDir.path, 'Headers', 'Public', 'module.modulemap'),
       );
       expect(mapFile.existsSync(), isTrue);
-      expect(mapFile.readAsStringSync(), ownModuleMap);
+      // Plan §8.5 item 6: the pod's own map, made a plain module.
+      expect(
+        mapFile.readAsStringSync(),
+        PodSourceLayout.rewriteModuleMap(ownModuleMap, 'GoogleMLKit'),
+      );
+      expect(mapFile.readAsStringSync(), startsWith('module GoogleMLKit {'));
 
       final secondMap = File(
         p.join(

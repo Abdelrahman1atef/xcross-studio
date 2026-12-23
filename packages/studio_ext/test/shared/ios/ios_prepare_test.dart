@@ -5,8 +5,13 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:cli_kit/shared/errors/errors.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:studio_ext/shared/ios/ios_prepare.dart';
+import 'package:studio_ext/shared/pods/pod_conversion_coordinator.dart';
+import 'package:studio_ext/shared/pods/pod_converter_config.dart';
+import 'package:studio_ext/shared/pods/pods_cdn.dart';
 import 'package:test/test.dart';
 
 import '../../support/test_file_system.dart';
@@ -135,6 +140,132 @@ void main() {
       }
     },
   );
+
+  group('studio: 046 with the CocoaPods converter on', () {
+    late PodConversionCoordinator pods;
+    late List<String> converted;
+
+    setUp(() {
+      converted = [];
+      final cdn = PodsCdn(
+        cacheRoot: Directory(p.join(temp.path, 'pods')),
+        client: MockClient((_) async => http.Response('', 200)),
+        environment: const {},
+        fileFactory: File.new,
+      );
+      // Only Widget is on the (cached) CDN; GhostSDK is not.
+      File(p.join(temp.path, 'pods', 'index', '${cdn.shard('Widget')}.txt'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('Widget/2.0.0\n');
+      File(p.join(temp.path, 'pods', 'specs', 'Widget', '2.0.0.json'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          jsonEncode({
+            'name': 'Widget',
+            'version': '2.0.0',
+            'platforms': {'ios': '12.0'},
+            'module_name': 'WidgetKit',
+            'source_files': 'Sources/*.m',
+          }),
+        );
+      pods = PodConversionCoordinator(
+        cdn: cdn,
+        config: const PodConverterConfig(
+          enabled: true,
+          kinds: {'binary', 'objc', 'swift', 'mixed'},
+          skipped: {},
+        ),
+        fileFactory: File.new,
+        materialize:
+            ({
+              required pod,
+              required version,
+              required kind,
+              required spec,
+              required subspecs,
+              required distribution,
+              required iosDeploymentTarget,
+              required dependencies,
+              required offline,
+            }) async {
+              converted.add('$pod@$version for iOS $iosDeploymentTarget');
+              return (path: '/pods/$pod', module: 'WidgetKit');
+            },
+      );
+    });
+
+    test('AC-046-521 prepare converts pods, drafts plugins that link them and '
+        'names the plugins a pod leaves out', () async {
+      freshProject();
+      addPlugin(
+        'alpha',
+        podspec:
+            "Pod::Spec.new do |s|\n  s.dependency 'Flutter'\n"
+            "  s.dependency 'Widget', '~> 2.0'\nend\n",
+      );
+      addPlugin(
+        'beta',
+        podspec:
+            "Pod::Spec.new do |s|\n  s.dependency 'Flutter'\n"
+            "  s.dependency 'GhostSDK'\nend\n",
+      );
+      writeMetadata();
+
+      final report = await IosPrepare(
+        fileSystem: const IoFileSystem(),
+        paths: p.context,
+        pods: pods,
+      ).run(temp.path);
+
+      // The deployment target comes from the Runner project.
+      expect(converted, ['Widget@2.0.0 for iOS 13.0']);
+      final step = report.steps.firstWhere((s) => s.id == 'pods');
+      expect(step.state, PrepareState.warning);
+      expect(step.detail, contains('1 pod built from CocoaPods specs'));
+      expect(step.detail, contains('beta is left out: pod GhostSDK'));
+      final alpha = report.plugins.firstWhere((p) => p.name == 'alpha');
+      expect(alpha.state, 'drafted');
+      final draft = File(
+        p.join(
+          temp.path,
+          'xcross_overrides',
+          'alpha',
+          '1.0.0',
+          'Package.swift',
+        ),
+      ).readAsStringSync();
+      expect(
+        draft,
+        contains('.product(name: "WidgetKit", package: "pod-Widget")'),
+      );
+      expect(report.leftOut.map((p) => p.name), ['beta']);
+      expect(report.ready, isTrue);
+
+      final strict = await IosPrepare(
+        fileSystem: const IoFileSystem(),
+        paths: p.context,
+        pods: pods,
+      ).run(temp.path, strict: true);
+      expect(strict.ready, isFalse);
+    });
+
+    test('AC-046-23 without a converter, prepare is unchanged', () async {
+      freshProject();
+      addPlugin(
+        'alpha',
+        podspec:
+            "Pod::Spec.new do |s|\n  s.dependency 'Flutter'\n"
+            "  s.dependency 'Widget', '~> 2.0'\nend\n",
+      );
+      writeMetadata();
+
+      final report = await prepare().run(temp.path);
+
+      expect(report.steps.map((s) => s.id), isNot(contains('pods')));
+      expect(report.leftOut.map((p) => p.name), ['alpha']);
+      expect(converted, isEmpty);
+    });
+  });
 
   test('AC-032-2 no ios folder fails and says how to create it', () async {
     freshProject(ios: false);

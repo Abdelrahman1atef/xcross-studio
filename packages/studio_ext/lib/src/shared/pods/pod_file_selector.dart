@@ -119,7 +119,18 @@ final class PodFileSelector {
     final preserveRegexes = _patternsToRegexes(preservePathsPatterns, allDirs);
     final selectedPreserve = <String>{};
     for (final file in normalizedAll) {
-      if (preserveRegexes.any((r) => r.hasMatch(file))) {
+      // A pattern naming a directory (`Assets/X.bundle`) keeps everything in it.
+      final ancestors = <String>[];
+      for (
+        var slash = file.indexOf('/');
+        slash > 0;
+        slash = file.indexOf('/', slash + 1)
+      ) {
+        ancestors.add(file.substring(0, slash));
+      }
+      if (preserveRegexes.any(
+        (r) => r.hasMatch(file) || ancestors.any(r.hasMatch),
+      )) {
         selectedPreserve.add(file);
       }
     }
@@ -220,9 +231,9 @@ final class PodFileSelector {
       }
     }
 
-    if (closeIdx == -1 || commas.isEmpty) {
-      return [pattern];
-    }
+    // One part is a list too: Ruby reads `*.{swift}` as `*.swift`
+    // (Braintree 5.6.3).
+    if (closeIdx == -1) return [pattern];
 
     final prefix = pattern.substring(0, openIdx);
     final suffix = pattern.substring(closeIdx + 1);
@@ -244,6 +255,18 @@ final class PodFileSelector {
     return results;
   }
 
+  /// The [paths] a glob (with braces) matches, in their order.
+  static List<String> matching(List<String> paths, String pattern) {
+    final expressions = [
+      for (final part in _expandBraces(_normalizePath(pattern)))
+        _globToRegex(part),
+    ];
+    return [
+      for (final path in paths)
+        if (expressions.any((expression) => expression.hasMatch(path))) path,
+    ];
+  }
+
   /// Converts a file glob to a case-insensitive RegExp.
   static RegExp globToRegex(String glob) => _globToRegex(glob);
 
@@ -255,6 +278,12 @@ final class PodFileSelector {
       final c = glob[i];
       if (c == '*') {
         if (i + 1 < glob.length && glob[i + 1] == '*') {
+          if (i > 0 && glob[i - 1] != '/') {
+            // `Source**/`: inside a name Ruby reads `**` as a plain `*`.
+            buffer.write('[^/]*');
+            i += 2;
+            continue;
+          }
           // '**'
           if (i + 2 < glob.length && glob[i + 2] == '/') {
             buffer.write('(?:.+/)?');

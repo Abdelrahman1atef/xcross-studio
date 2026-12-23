@@ -1,5 +1,6 @@
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
+import 'package:studio_ext/shared/pods/pod_report.dart'; // studio: 046
 import 'package:xcross/src/shared/diagnostics/xcross_diagnostics.dart'; // studio: 002
 import 'package:xcross/src/shared/flutter/build/dart_plugin_registrant.dart';
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
@@ -194,12 +195,41 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
     ).discover(projectRoot);
     _discoveredPlugins = plugins;
     final provider = runtime.podPackageProvider;
+    final reported = <String>{};
     if (provider != null) {
-      _podPackageBuild = await provider.prepare(
+      final pods = _podPackageBuild = await provider.prepare(
         projectRoot: projectRoot,
         plugins: plugins,
         deploymentTarget: context.deploymentTarget,
         distribution: _distribution,
+      );
+      // studio: 046 — plan §12.1: one clear four-part warning per left-out
+      // plugin, and every build writes the report `release check` and
+      // `xcross pods report` read.
+      for (final note in pods?.warnings ?? const <String>[]) {
+        runtime.warnings.warn(
+          XcrossCodes.podLockStale,
+          subject: note,
+          message: note.replaceFirst('pod.lock_stale: ', ''),
+        );
+      }
+      final reports = pods?.reports ?? const <PodReport>[];
+      for (final report in reports) {
+        reported.add(report.plugin);
+        runtime.warnings.warn(
+          XcrossCodes.buildPodUnsupported,
+          subject: '${report.plugin}/${report.pod}',
+          message: report.formatWarning(),
+        );
+      }
+      const PodsReportFile().save(
+        runtime.host.fileSystem.file(
+          runtime.host.paths.context.join(
+            projectRoot,
+            PodsReportFile.defaultRelativePath,
+          ),
+        ),
+        reports,
       );
     }
     _undraftable =
@@ -213,6 +243,7 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
         ).draftMissing(
           plugins,
           convertedPods: _podPackageBuild?.modules ?? const {},
+          reported: reported,
         );
   }
 
@@ -299,10 +330,14 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
           packageLocalArtifact: packageLocalArtifactJunctionCapability,
         );
 
-    final builtPlugins = await runtime.plugins.build(
+    Future<GeneratedPluginsBuildResult?> build(
+      List<IosPlugin> plugins,
+      Map<String, String> podPackages,
+      String? podGraphFingerprint,
+    ) => runtime.plugins.build(
       projectRoot: projectRoot,
       workspace: workspace,
-      plugins: spmPlugins,
+      plugins: plugins,
       flutterXcframework: xcframework,
       deploymentTarget: deploymentTarget,
       verbose: verbose,
@@ -310,9 +345,107 @@ final class FlutterArtifactCompiler<T extends PlatformHostInterface>
       packageLocalArtifactJunctionCapability: capabilities.packageLocalArtifact,
       distribution: distribution,
       flutterEngineRevision: engine.engineHash,
-      podPackages: _podPackageBuild?.packages ?? const {},
-      podGraphFingerprint: _podPackageBuild?.fingerprint,
+      podPackages: podPackages,
+      podGraphFingerprint: podGraphFingerprint,
     );
-    return builtPlugins;
+
+    var podPackages = _podPackageBuild?.packages ?? const <String, String>{};
+    GeneratedPluginsBuildResult? builtPlugins;
+    try {
+      builtPlugins = await build(
+        spmPlugins,
+        podPackages,
+        _podPackageBuild?.fingerprint,
+      );
+    } on Object catch (error) {
+      // studio: 046 — plan §3.5: a converted pod that does not compile is
+      // left out and the build runs once more; never in distribution builds.
+      final pod = PodBuildFallback.failedPod('$error', podPackages);
+      if (pod == null) rethrow;
+      final firstError = PodBuildFallback.firstError('$error');
+      final stop = PodBuildFallback.strictStop(
+        pod,
+        firstError,
+        distribution: distribution,
+      );
+      if (stop != null) throw stop;
+      final excludedPods = PodBuildFallback.podsNeeding(pod, podPackages, (
+        path,
+      ) {
+        final manifest = runtime.host.fileSystem.file(
+          runtime.host.paths.context.join(path, 'Package.swift'),
+        );
+        return manifest.existsSync() ? manifest.readAsStringSync() : null;
+      });
+      final excludedPlugins = {
+        for (final plugin in spmPlugins)
+          if (_manifestUsesAny(plugin, excludedPods)) plugin.name,
+      };
+      _reportCompileFailure(pod, firstError, excludedPlugins);
+      podPackages = {
+        for (final entry in podPackages.entries)
+          if (!excludedPods.contains(entry.key)) entry.key: entry.value,
+      };
+      final remaining = [
+        for (final plugin in spmPlugins)
+          if (!excludedPlugins.contains(plugin.name)) plugin,
+      ];
+      if (remaining.isEmpty) return null;
+      builtPlugins = await build(
+        remaining,
+        podPackages,
+        '${_podPackageBuild?.fingerprint}|without:${(excludedPods.toList()..sort()).join(',')}',
+      );
+    }
+    // studio: 046 — plan §8.7: converted pods' resources go into the app.
+    return builtPlugins?.withResources([
+      for (final package in podPackages.values)
+        if (runtime.host.fileSystem
+            .directory(runtime.host.paths.context.join(package, 'Resources'))
+            .existsSync())
+          runtime.host.paths.context.join(package, 'Resources'),
+    ]);
+  }
+
+  bool _manifestUsesAny(IosPlugin plugin, Set<String> pods) {
+    final manifest = runtime.host.fileSystem.file(plugin.swiftPackageManifest);
+    return manifest.existsSync() &&
+        PodBuildFallback.usesAny(manifest.readAsStringSync(), pods);
+  }
+
+  void _reportCompileFailure(
+    String pod,
+    String firstError,
+    Set<String> plugins,
+  ) {
+    final file = runtime.host.fileSystem.file(
+      runtime.host.paths.context.join(
+        projectRoot,
+        PodsReportFile.defaultRelativePath,
+      ),
+    );
+    const reportFile = PodsReportFile();
+    final reports = [
+      for (final report in reportFile.load(file))
+        if (report.pod != pod) report,
+      for (final plugin in plugins.toList()..sort())
+        PodReport(
+          code: 'pod.compile_failed',
+          reason: 'compile_failed',
+          plugin: plugin,
+          pod: pod,
+          requiredBy: [plugin, pod],
+          detail: firstError,
+          mode: 'debug',
+        ),
+    ];
+    reportFile.save(file, reports);
+    for (final report in reports.where((report) => report.pod == pod)) {
+      runtime.warnings.warn(
+        XcrossCodes.podCompileFailed,
+        subject: '${report.plugin}/$pod',
+        message: report.formatWarning(),
+      );
+    }
   }
 }
