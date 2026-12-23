@@ -36,6 +36,14 @@ void main() {
     expect(PodRequirement('~> 2.0.152').allows(PodVersion('2.0.164')), isTrue);
   });
 
+  test('AC-046-1 build metadata is accepted and not compared', () {
+    final dev = PodVersion('1.11.0-dev+20220303002.41b17a0f1');
+    expect(dev.isPrerelease, isTrue);
+    expect(dev.compareTo(PodVersion('1.11.0')), lessThan(0));
+    expect(PodVersion('1.2.0+5').compareTo(PodVersion('1.2.0')), 0);
+    expect(PodVersion.tryParse('not a version'), isNull);
+  });
+
   test('AC-046-1 compares release and prerelease segments', () {
     expect(PodVersion('7.00.0').compareTo(PodVersion('7.0.0')), 0);
     expect(

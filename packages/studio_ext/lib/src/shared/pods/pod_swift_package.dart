@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:studio_ext/src/shared/pods/pod_source_package.dart';
 
 /// Represents the Swift language mode for a SwiftPM package.
 @internal
@@ -79,9 +80,11 @@ final class PodSwiftPackage {
     required String iosDeploymentTarget,
     PodSwiftLanguageMode languageMode = PodSwiftLanguageMode.v5,
     List<String> dependencies = const [],
+    Map<String, String> dependencyModules = const {},
     List<String> linkedFrameworks = const [],
     List<String> linkedLibraries = const [],
     List<String> defines = const [],
+    List<String> binaries = const [],
   }) {
     final manifestBuffer = StringBuffer();
     manifestBuffer.writeln('// swift-tools-version: 5.9');
@@ -95,7 +98,8 @@ final class PodSwiftPackage {
     manifestBuffer.writeln('    platforms: [.iOS("$iosDeploymentTarget")],');
     manifestBuffer.writeln('    products: [');
     manifestBuffer.writeln(
-      '        .library(name: "$pkgName", targets: ["$module"]),',
+      '        .library(name: "$module", targets: '
+      '[${[module, ...binaries].map((name) => '"$name"').join(', ')}]),',
     );
     manifestBuffer.writeln('    ],');
 
@@ -112,11 +116,15 @@ final class PodSwiftPackage {
     manifestBuffer.writeln('    targets: [');
     manifestBuffer.writeln('        .target(');
     manifestBuffer.writeln('            name: "$module",');
-    if (dependencies.isNotEmpty) {
+    if (dependencies.isNotEmpty || binaries.isNotEmpty) {
       manifestBuffer.writeln('            dependencies: [');
+      for (final name in binaries) {
+        manifestBuffer.writeln('                "$name",');
+      }
       for (final dep in dependencies) {
+        final product = dependencyModules[dep] ?? dep;
         manifestBuffer.writeln(
-          '                .product(name: "$dep", package: "pod-$dep"),',
+          '                .product(name: "$product", package: "pod-$dep"),',
         );
       }
       manifestBuffer.writeln('            ],');
@@ -142,6 +150,7 @@ final class PodSwiftPackage {
     }
 
     manifestBuffer.writeln('        ),');
+    PodSourcePackage.binaryTargets(binaries).forEach(manifestBuffer.writeln);
     manifestBuffer.writeln('    ],');
     manifestBuffer.writeln('    swiftLanguageVersions: [${languageMode.code}]');
     manifestBuffer.writeln(')');
@@ -157,9 +166,11 @@ final class PodSwiftPackage {
     required String iosDeploymentTarget,
     PodSwiftLanguageMode languageMode = PodSwiftLanguageMode.v5,
     List<String> dependencies = const [],
+    Map<String, String> dependencyModules = const {},
     List<String> linkedFrameworks = const [],
     List<String> linkedLibraries = const [],
     List<String> defines = const [],
+    List<String> binaries = const [],
   }) {
     final manifestText = generateManifest(
       pod: pod,
@@ -167,9 +178,11 @@ final class PodSwiftPackage {
       iosDeploymentTarget: iosDeploymentTarget,
       languageMode: languageMode,
       dependencies: dependencies,
+      dependencyModules: dependencyModules,
       linkedFrameworks: linkedFrameworks,
       linkedLibraries: linkedLibraries,
       defines: defines,
+      binaries: binaries,
     );
 
     final manifestFile = fileFactory(p.join(packageDir.path, 'Package.swift'));

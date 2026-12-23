@@ -52,7 +52,7 @@ void main() {
         expect(
           text,
           contains(
-            '.library(name: "pod-onnxruntime-objc", targets: ["onnxruntime_objc"])',
+            '.library(name: "onnxruntime_objc", targets: ["onnxruntime_objc"])',
           ),
         );
         expect(

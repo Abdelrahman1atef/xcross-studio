@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:cli_kit/shared/platform/platform_host.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:xcross/src/shared/flutter/build/plugin_overrides.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/binary_preparation.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/checkout_manifest_normalizer.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/filesystem.dart';
@@ -71,6 +72,7 @@ final class SwiftPmPluginOverlay<T extends PlatformHostInterface> {
     String? binaryArtifactFallback,
     bool swiftPmArtifactJunctionCapability = false,
     bool packageLocalArtifactJunctionCapability = false,
+    String? iosDeploymentTarget,
   }) async {
     var stagedPackage = alias;
     final manifest = await filesystem.artifactFileSystem
@@ -98,7 +100,11 @@ final class SwiftPmPluginOverlay<T extends PlatformHostInterface> {
     }
 
     var normalizedManifest = sourceNormalizer.removeMissingResources(
-      manifestPolicy.normalizeHostManifest(manifest),
+      manifestPolicy.normalizeHostManifest(
+        iosDeploymentTarget == null
+            ? manifest
+            : raiseConvertedPlatform(manifest, iosDeploymentTarget),
+      ),
       target,
     );
     for (final call in SwiftPmManifestLexer.swiftCalls(
@@ -156,6 +162,37 @@ final class SwiftPmPluginOverlay<T extends PlatformHostInterface> {
     }
 
     return stagedPackage;
+  }
+
+  // studio: 046 — converted pods are built for the app's iOS version, and
+  // SwiftPM refuses a package that depends on one with a higher minimum. A
+  // plugin draft keeps its podspec's own minimum (8.0, read as 15.0 with the
+  // iOS 27 SDK), so any app above that failed (2026-12-22).
+  static final _iosPlatform = RegExp(
+    r'\.iOS\(\s*(?:"([\d.]+)"|\.v(\d+)(?:_(\d+))?)\s*\)',
+  );
+
+  /// [manifest] with its iOS minimum raised to [target] when it was drafted
+  /// for converted pods; any other manifest unchanged.
+  @visibleForTesting
+  static String raiseConvertedPlatform(String manifest, String target) {
+    if (!manifest.contains(PluginOverrideLocator.podConverterMarker)) {
+      return manifest;
+    }
+    List<int> parts(String version) => [
+      for (final part in version.split('.')) int.tryParse(part) ?? 0,
+      0,
+      0,
+    ].take(3).toList();
+    final wanted = parts(target);
+    return manifest.replaceFirstMapped(_iosPlatform, (match) {
+      final current = parts(match[1] ?? '${match[2]}.${match[3] ?? 0}');
+      for (var index = 0; index < 3; index++) {
+        if (current[index] == wanted[index]) continue;
+        return current[index] > wanted[index] ? match[0]! : '.iOS("$target")';
+      }
+      return match[0]!;
+    });
   }
 
   /// Mirrors [target] at [staged] with [manifest] as its `Package.swift`.

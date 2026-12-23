@@ -169,7 +169,9 @@ final class PodSourceLayout {
           p.join(publicBase.path, 'module.modulemap'),
         );
         destMap.parent.createSync(recursive: true);
-        destMap.writeAsStringSync(customModuleMap);
+        destMap.writeAsStringSync(
+          rewriteModuleMap(customModuleMap, moduleName),
+        );
       } else {
         _generateUmbrellaAndModuleMap(
           publicBaseDir: publicBase,
@@ -179,6 +181,16 @@ final class PodSourceLayout {
       }
     }
   }
+
+  /// A pod's own module map, placed at `Headers/Public/module.modulemap`
+  /// (plan §8.5 item 6, "paths rewritten"): a plain `module`, and bare header
+  /// names point into `<Module>/`, where the public headers are.
+  static String rewriteModuleMap(String map, String moduleName) => map
+      .replaceAll(RegExp(r'\bframework\s+module\b'), 'module')
+      .replaceAllMapped(
+        RegExp(r'((?:umbrella\s+)?header\s+)"([^"/]+)"'),
+        (match) => '${match.group(1)}"$moduleName/${match.group(2)}"',
+      );
 
   static String _headerRelativePath(String originalPath, String? mappingsDir) {
     final normalized = originalPath.replaceAll(r'\', '/');
@@ -258,9 +270,12 @@ const unsigned char ${moduleName}VersionString[] __attribute__((used)) = "@(#)PR
     final moduleMapFile = fileFactory(
       p.join(publicBaseDir.path, 'module.modulemap'),
     );
+    // A plain module: `framework module` makes clang look for the umbrella
+    // header in a `.framework/Headers` folder, which this tree is not
+    // (found building MTBBarcodeScanner for real, 2026-12-21).
     final mapContent =
         '''
-framework module $moduleName {
+module $moduleName {
   umbrella header "$moduleName/$moduleName-umbrella.h"
   export *
   module * { export * }

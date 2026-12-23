@@ -1,6 +1,7 @@
 // studio: 006 — draft a Package.swift override from a plugin's podspec.
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:studio_ext/src/shared/pods/pod_file_selector.dart';
 import 'package:studio_ext/src/shared/plugins/podspec.dart';
 
 /// A pod with a known Swift package.
@@ -114,8 +115,10 @@ bool requirementReaches(String? requirement, String since) {
   final first = _versionParts(since);
   final pessimistic = RegExp(r'^~>\s*([\d.]+)$').firstMatch(raw);
   if (pessimistic != null) {
-    final v = _versionParts(pessimistic.group(1)!);
-    final below = v.length >= 3 ? [v[0], v[1] + 1] : [v[0] + 1];
+    final version = _versionParts(pessimistic.group(1)!);
+    final below = version.length >= 3
+        ? [version[0], version[1] + 1]
+        : [version[0] + 1];
     return _compareVersions(first, below) < 0;
   }
   final exact = RegExp(r'^=?\s*([\d.]+)$').firstMatch(raw);
@@ -925,6 +928,30 @@ String? patchModuleImports(String source, Map<String, String> renames) {
   return patched == source ? null : patched;
 }
 
+/// The Swift [source] with the Swift half of each converted pod in [modules]
+/// imported next to the pod's own module, or null when it imports none.
+/// CocoaPods builds a mixed pod as one module; converted, its Swift classes
+/// are in `<Module>_swift` (PPDataCollector of Braintree 5.6.3,
+/// flutter_braintree 4.0.0).
+@internal
+String? patchSwiftHalfImports(String source, Iterable<String> modules) {
+  var patched = source;
+  for (final module in modules) {
+    patched = patched.replaceFirstMapped(
+      RegExp(
+        '^import[ \\t]+${RegExp.escape(module)}[ \\t]*\\r?\$',
+        multiLine: true,
+      ),
+      (match) =>
+          'import $module\n'
+          '#if canImport(${module}_swift)\n'
+          'import ${module}_swift\n'
+          '#endif',
+    );
+  }
+  return patched == source ? null : patched;
+}
+
 /// [source] with its imports of the Swift compatibility header
 /// (`#import "<x>-Swift.h"`, `#import <x/x-Swift.h>`, and Flutter's
 /// `#if __has_include(<…-Swift.h>) … #else … #endif` fallback block)
@@ -1074,6 +1101,10 @@ PackageSwiftDraft draftPackageSwift({
       continue;
     }
     if (siblingPlugins.contains(pod)) {
+      // CocoaPods gives every plugin a `<plugin>/` header folder; a drafted
+      // plugin's headers sit flat in its target, so its module is imported
+      // (google_mlkit_text_recognition 0.15.1, 2026-12-23).
+      flatHeaderModules.add(pod);
       if (seenPackages.add(pod)) {
         dependencyLines.add('.package(name: "$pod", path: "../$pod")');
       }
@@ -1221,11 +1252,30 @@ PackageSwiftDraft draftPackageSwift({
       if (header.contains('/')) header.substring(0, header.lastIndexOf('/')),
   }.toList()..sort();
 
+  // `requires_arc = false` files (flutter_blue's generated Protobuf code)
+  // need a target of their own, unless they are all there is.
+  final noArcFiles = [
+    for (final file in native)
+      if (spec.noArcSourceFiles.any(
+        (pattern) => PodFileSelector.matching([
+          inPodspecFolder(file),
+        ], pattern).isNotEmpty,
+      ))
+        file,
+  ];
+  final wholeNoArc =
+      noArcFiles.isNotEmpty && noArcFiles.length == native.length;
+  final noArcTarget = noArcFiles.isEmpty || wholeNoArc
+      ? null
+      : '${plugin}_noarc';
+
   String target({
     required String name,
     required List<String> dependencies,
     List<String> exclude = const [],
+    List<String> sources = const [],
     bool objc = false,
+    bool arc = true,
     List<String> swiftSettings = const [],
   }) {
     // No trailing comma after the last argument: Swift accepts that only
@@ -1238,21 +1288,33 @@ PackageSwiftDraft draftPackageSwift({
       '            path: "$targetPath"',
       if (exclude.isNotEmpty)
         block('exclude', [for (final e in exclude) '"$e"']),
+      if (sources.isNotEmpty)
+        block('sources', [for (final file in sources) '"$file"']),
       if (resourceLines.isNotEmpty && name == plugin)
         block('resources', resourceLines),
-      if (objc && headers.isNotEmpty)
+      if (name == noArcTarget)
+        '            publicHeadersPath: "$noArcTarget"'
+      else if (objc && headers.isNotEmpty)
         '            publicHeadersPath: "$publicHeaders"',
       // The macros are the plugin's own switches (permission_handler's
       // PERMISSION_CAMERA): without them an Objective-C plugin built from a
       // podspec compiles its permissions out (studio: 027).
       if (objc &&
-          (headerSearchPaths.isNotEmpty ||
+          (!arc ||
+              headerSearchPaths.isNotEmpty ||
+              spec.defines.isNotEmpty ||
               (name == plugin && defines.isNotEmpty)))
         block('cSettings', [
+          if (!arc) '.unsafeFlags(["-fno-objc-arc"])',
+          if (name == noArcTarget) '.headerSearchPath("$publicHeaders")',
           for (final dir in headerSearchPaths) '.headerSearchPath("$dir")',
-          if (name == plugin)
-            for (final MapEntry(:key, :value) in defines.entries)
-              '.define("$key", to: "$value")',
+          // The podspec's own macros: flutter_blue finds its Protobuf headers
+          // only with GPB_USE_PROTOBUF_FRAMEWORK_IMPORTS (2026-12-22).
+          for (final MapEntry(:key, :value) in {
+            ...spec.defines,
+            if (name == plugin) ...defines,
+          }.entries)
+            value == null ? '.define("$key")' : '.define("$key", to: "$value")',
         ]),
       if (swiftSettings.isNotEmpty) block('swiftSettings', swiftSettings),
       if (linker.isNotEmpty && name == plugin) block('linkerSettings', linker),
@@ -1274,8 +1336,26 @@ PackageSwiftDraft draftPackageSwift({
         '',
       ].join('\n'),
   };
+  final noArcTargets = [
+    if (noArcTarget != null)
+      target(
+        name: noArcTarget,
+        dependencies: productLines,
+        sources: noArcFiles,
+        objc: true,
+        arc: false,
+      ),
+  ];
+  // A C target must have a public headers folder; the headers themselves
+  // belong to the plugin's own target.
+  final noArcStub = {
+    if (noArcTarget != null)
+      inPodspecFolder('$noArcTarget/$noArcTarget.h'):
+          '// Generated by `xcross plugin shim` for the files without ARC.\n',
+  };
   final targets = mixed
       ? [
+          ...noArcTargets,
           target(
             name: '${plugin}_swift',
             dependencies: productLines,
@@ -1308,17 +1388,32 @@ PackageSwiftDraft draftPackageSwift({
           ),
           target(
             name: plugin,
-            dependencies: [...productLines, '"${plugin}_swift"'],
-            exclude: [...swift, ...podModuleMaps, ?generatedHeader],
+            dependencies: [
+              ...productLines,
+              '"${plugin}_swift"',
+              if (noArcTarget != null) '"$noArcTarget"',
+            ],
+            exclude: [
+              ...swift,
+              ...podModuleMaps,
+              ?generatedHeader,
+              if (noArcTarget != null) ...noArcFiles,
+            ],
             objc: true,
+            arc: !wholeNoArc,
           ),
         ]
       : [
+          ...noArcTargets,
           target(
             name: plugin,
-            dependencies: productLines,
-            exclude: podModuleMaps,
+            dependencies: [
+              ...productLines,
+              if (noArcTarget != null) '"$noArcTarget"',
+            ],
+            exclude: [...podModuleMaps, if (noArcTarget != null) ...noArcFiles],
             objc: swift.isEmpty,
+            arc: !wholeNoArc,
           ),
         ];
 
@@ -1377,7 +1472,7 @@ PackageSwiftDraft draftPackageSwift({
     moduleRenames: moduleRenames,
     flatHeaderModules: flatHeaderModules,
     resourceCopies: resourceCopies,
-    generatedFiles: {...generatedFiles, ...umbrellaStubs},
+    generatedFiles: {...generatedFiles, ...umbrellaStubs, ...noArcStub},
   );
 }
 

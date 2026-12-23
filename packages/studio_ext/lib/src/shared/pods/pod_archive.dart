@@ -82,14 +82,31 @@ final class PodArchive {
         }
         await fileFactory(target).writeAsBytes(content);
       }
-      for (final (name, link) in links) {
-        final target = path.normalize(path.join(path.dirname(name), link));
-        final safeTarget = validateName(target);
-        final source = fileFactory(path.join(staging.path, safeTarget));
-        if (!source.existsSync()) throw UnsafePodArchive(name);
-        final copy = fileFactory(path.join(staging.path, name));
-        await copy.parent.create(recursive: true);
-        await source.copy(copy.path);
+      // Links become copies. A framework bundle links folders
+      // (`Headers -> Versions/Current/Headers`, `Current -> A`), and links
+      // may point at other links, so they are resolved in rounds; a link
+      // that leaves the archive or never resolves is refused.
+      var pending = links;
+      while (pending.isNotEmpty) {
+        final unresolved = <(String, String)>[];
+        for (final (name, link) in pending) {
+          final target = path.normalize(path.join(path.dirname(name), link));
+          final safeTarget = validateName(target);
+          final source = path.join(staging.path, safeTarget);
+          final copy = path.join(staging.path, name);
+          if (fileFactory(source).existsSync()) {
+            await fileFactory(copy).parent.create(recursive: true);
+            await fileFactory(source).copy(copy);
+          } else if (directoryFactory(source).existsSync()) {
+            await _copyDirectory(source, copy);
+          } else {
+            unresolved.add((name, link));
+          }
+        }
+        if (unresolved.length == pending.length) {
+          throw UnsafePodArchive(unresolved.first.$1);
+        }
+        pending = unresolved;
       }
       if (destination.existsSync()) {
         await staging.delete(recursive: true);
@@ -132,8 +149,26 @@ final class PodArchive {
     return roots.length == 1 ? '${roots.single}/' : null;
   }
 
+  Future<void> _copyDirectory(String from, String to) async {
+    await directoryFactory(to).create(recursive: true);
+    for (final entity in directoryFactory(from).listSync(recursive: true)) {
+      final target = path.join(to, path.relative(entity.path, from: from));
+      if (entity is Directory) {
+        await directoryFactory(target).create(recursive: true);
+      } else if (entity is File) {
+        await fileFactory(target).parent.create(recursive: true);
+        await fileFactory(entity.path).copy(target);
+      }
+    }
+  }
+
   bool _otherPlatform(String name) =>
       name.toLowerCase().contains('.xcframework/macos-') ||
+      // Mac Catalyst slices are versioned macOS-style bundles, never used by
+      // an iOS build (found with ObjectBox 5.3.0, 2026-12-21).
+      RegExp(
+        r'\.xcframework/[^/]*-maccatalyst/',
+      ).hasMatch(name.toLowerCase()) ||
       name.toLowerCase().contains('.xcframework/tvos-') ||
       name.toLowerCase().contains('.xcframework/watchos-') ||
       name.toLowerCase().contains('.xcframework/xros-');

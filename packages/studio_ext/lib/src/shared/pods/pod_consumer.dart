@@ -26,6 +26,12 @@ final class PodConsumer {
     'prefix_header_contents',
     'prefix_header_file',
   };
+  static const _lists = {
+    'frameworks',
+    'weak_frameworks',
+    'libraries',
+    'compiler_flags',
+  };
   static const _perSpec = {
     'source_files',
     'public_header_files',
@@ -158,7 +164,12 @@ final class PodConsumer {
       }
       return result;
     }
-    if (parent is List || child is List || _perSpec.contains(key)) {
+    // List attributes add up, even written as one string per subspec:
+    // TensorFlowLiteC's CoreML and Metal subspecs weak-link CoreML and Metal.
+    if (parent is List ||
+        child is List ||
+        _perSpec.contains(key) ||
+        _lists.contains(key)) {
       final values = <Object?>{
         ...parent is List ? parent : [parent],
         ...child is List ? child : [child],

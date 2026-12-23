@@ -91,11 +91,27 @@ final class GeneratedPluginsBuildResult {
     required this.dylibPaths,
     required this.modulesDir,
     this.frameworkPaths = const [],
+    this.resourceDirectories = const [],
   });
   final String libraryPath;
   final List<String> dylibPaths;
   final List<String> frameworkPaths;
   final String? modulesDir;
+
+  /// studio: 046 — converted pods' `Resources/` folders, whose entries go to
+  /// the app's root (plan §8.7).
+  final List<String> resourceDirectories;
+
+  GeneratedPluginsBuildResult withResources(List<String> directories) =>
+      directories.isEmpty
+      ? this
+      : GeneratedPluginsBuildResult(
+          libraryPath: libraryPath,
+          dylibPaths: dylibPaths,
+          modulesDir: modulesDir,
+          frameworkPaths: frameworkPaths,
+          resourceDirectories: [...resourceDirectories, ...directories],
+        );
 }
 
 @internal
@@ -207,6 +223,8 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
     ArtifactJunctionCapabilityResolver? artifactJunctionCapabilityResolver,
     bool distribution = false,
     String? flutterEngineRevision,
+    Map<String, String> podPackages = const {},
+    String? podGraphFingerprint,
   }) => runtime.runner.log.logStep(
     'Building Flutter plugins (Swift Package Manager)',
     () async {
@@ -249,6 +267,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         flutterEngineRevision: flutterEngineRevision,
         distribution: distribution,
         projectEnvironment: projectEnvironment,
+        podGraphFingerprint: podGraphFingerprint,
       );
       final fingerprintFile = runtime.artifactFileSystem.file(
         p.join(outputDir, '.xcross-build-fingerprint'),
@@ -305,6 +324,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
         packageLocalArtifactJunctionCapability:
             capabilities.packageLocalArtifact,
         sourceFallback: runtime.processPolicy.sourceFallbackActive,
+        podPackages: podPackages,
       );
       await stage();
 
@@ -357,6 +377,7 @@ final class GeneratedPluginsPackage<T extends PlatformHostInterface> {
                     ? null
                     : reconciled.consumedProducts;
               },
+        podPackageDirectories: podPackages.values.toList(),
       );
 
       final result = await runtime.assembly.discoverAndRewriteDylibs(

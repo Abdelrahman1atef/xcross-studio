@@ -100,7 +100,9 @@ void main() {
     expect(manifest, contains('.linkedFramework("AVFoundation")'));
     expect(
       manifest,
-      contains('.unsafeFlags(["-weak_framework", "CoreBluetooth"])'),
+      contains(
+        '.unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", "CoreBluetooth"])',
+      ),
     );
   });
 

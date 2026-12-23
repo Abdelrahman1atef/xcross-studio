@@ -64,15 +64,18 @@ void main() {
 
   BuildWarnings warnings() => BuildWarnings(Log(output: log));
 
-  Set<String> draft(List<IosPlugin> plugins, {Map<String, String>? env}) =>
-      PluginAutoDraft(
-        fileSystem: fs,
-        paths: p.context,
-        projectRoot: project,
-        locator: locator(),
-        warnings: warnings(),
-        environment: env ?? const {},
-      ).draftMissing(plugins);
+  Set<String> draft(
+    List<IosPlugin> plugins, {
+    Map<String, String>? env,
+    Map<String, String> convertedPods = const {},
+  }) => PluginAutoDraft(
+    fileSystem: fs,
+    paths: p.context,
+    projectRoot: project,
+    locator: locator(),
+    warnings: warnings(),
+    environment: env ?? const {},
+  ).draftMissing(plugins, convertedPods: convertedPods);
 
   String draftPath(String name) =>
       p.join(project, 'xcross_overrides', name, '1.2.3', 'Package.swift');
@@ -99,6 +102,42 @@ void main() {
     expect(text, contains('[build.plugin_unknown_pods]'));
     expect(text, contains('SomeVendorSDK'));
     expect(text, isNot(contains('[build.plugin_drafted]')));
+  });
+
+  test('AC-046-522 a plugin a pod warning already explained is left out '
+      'without a second warning', () {
+    final foo = plugin('foo', pods: "  s.dependency 'GhostSDK'\n");
+    final left = PluginAutoDraft(
+      fileSystem: fs,
+      paths: p.context,
+      projectRoot: project,
+      locator: locator(),
+      warnings: warnings(),
+      environment: const {},
+    ).draftMissing([foo], reported: {'foo'});
+
+    expect(left, {'foo'});
+    expect(File(draftPath('foo')).existsSync(), isFalse);
+    expect(log.messages.join('\n'), isNot(contains('plugin_unknown_pods')));
+  });
+
+  test('AC-046-18 a converted pod is added as a local package dependency', () {
+    final foo = plugin('foo', pods: "  s.dependency 'ConvertedSDK'\n");
+    expect(
+      draft([foo], convertedPods: {'ConvertedSDK': 'ConvertedSDK'}),
+      isEmpty,
+    );
+
+    expect(
+      File(draftPath('foo')).readAsStringSync(),
+      allOf(
+        contains('// xcross: pod-converter v1'),
+        contains(
+          '.package(name: "pod-ConvertedSDK", path: "../pod-ConvertedSDK")',
+        ),
+        contains('.product(name: "ConvertedSDK", package: "pod-ConvertedSDK")'),
+      ),
+    );
   });
 
   test('AC-025-2 a podspec that needs another plugin of the app links it when '

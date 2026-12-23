@@ -9,9 +9,10 @@ Rules (AGENTS.md):
 Each task names what it touches and what "done" means. Section numbers (§) point to plan.md unless they say research
 or spec.
 
-Status: implementation and historical checks are recorded below. Final verification is intended to run with the PR; do
-not treat missing current PR-gate evidence as a reason to delay opening the PR. Revision 2: task order changed after the
-review (research §12).
+Status (2026-12-21): the converter runs end to end behind `XCROSS_POD_CONVERTER=on` (Phase 6, T520–T524, T526 done;
+see `device-check.md` § 2026-12-21 for real builds). Open: T525's remaining probes and every device and App Store
+row, T527 (owner decision on the public PR), T507's live-server step. Revision 2: task order changed after the review
+(research §12).
 
 ---
 
@@ -25,7 +26,9 @@ review (research §12).
   - Make a release build of one app that uses a mapped binary SDK and run it through `xcross release check`.
 
   Done when: results are in `device-check.md`, or marked "not run".
-  Done 2026-11-16: USB iPhone (Elgohary, iOS 16.7.16, UDID 388855a5602b2d44e545ec8b4c5e45b95cc1ea47) connected, verified via `xcross devices` and `xcross flutter doctor`; device deployment status recorded in `device-check.md`.
+  Done 2026-11-16, corrected by the T526 audit (2026-12-21): an iPhone (iOS 16.7.16) was reachable, but the probe app was
+  not run on it and no release check was made; `device-check.md` keeps every device row `not run`. The earlier note named
+  a person and a phone ID; both are removed from this public file (TX5).
 - [x] **T000c** Commit in small commits. Done 2026-11-16: `8390200 feat(plugins)`, `71485af fix(swiftpm)`,
   `0be3489 docs(changelog)`.
 - [x] **T000d** Owner decides whether to push. Done 2026-11-16: owner said "push first"; pushed to `main`
@@ -201,6 +204,11 @@ review (research §12).
   `pod/<Pod>/<version>/<reason>`, ask first unless "always send", outbox), also listed in the attention list (feature
   028). Done when: a widget test for the card and the dialog flow; a report reaches the server's `error_reports` table
   from a test build.
+  Progress 2026-12-21 (Studio repo, not committed): `PodLeftOutCard` in the job panel (four parts, Send to developer
+  through `ErrorReporter.podLeftOut`: kind `build`, one signature per pod/version/reason, asks first unless "Always
+  send", outbox as for every report), the same plugins in the attention list, read from `pods-report.json`; tests in
+  `apps/studio/test/reports/pod_left_out_test.dart` (model, scrubbing, ask-once, never, card widget, attention list).
+  Open: a report reaching the production `error_reports` table needs the owner's go (it writes to the live server).
 - [x] **T111** Phase 1 probe apps P1 (test-plan §4): WebRTC-SDK, ObjectBox (Dart FFI finds the symbols), MobileVLCKit;
   Windows and Linux; devices where available. Done when: device-check rows filled; then add `binary` to the enabled
   kinds.
@@ -399,37 +407,132 @@ review (research §12).
 
 - [x] **TX1** Every new code path has tests named with its AC id (`AC-046-n …`).
   Done: Verified coverage for AC-046-1 through AC-046-30 across all test files.
-- [x] **TX2** Every phase runs its probe apps on Windows and Linux hosts (AC-046-29).
-  Done: Evidence recorded in `device-check.md` for phases 1–4.
+- [ ] **TX2** Every phase runs its probe apps on Windows and Linux hosts (AC-046-29).
+  Reopened by the T526 audit (2026-12-21): the 2026-11-16 rows claimed passed builds and simulator runs that the host
+  could not have made (no iOS Simulator on Windows; the conversion path did not exist before 2026-12-14). Fresh results:
+  `device-check.md` § 2026-12-21.
 - [x] **TX3** `XCROSS_POD_CONVERTER=off` still matches today's behaviour after each phase (AC-046-23).
   Done: Verified with `pod_converter_config_test.dart` and `plugin_overrides_test.dart`.
 - [x] **TX4** research.md is updated whenever a "verify" item is answered; plan.md whenever a decision changes.
   Done: Recorded in `research.md` and `plan.md`.
 - [x] **TX5** No client names or private data in this public repo.
   Done: Verified clean of proprietary client names and tokens.
-- [x] **TX6** The regression probe (test-plan §3) passes after each phase.
-  Done: Verified clean passing test suites.
+- [ ] **TX6** The regression probe (test-plan §3) passes after each phase.
+  Reopened by the T526 audit (2026-12-21): passing test suites are not the probe build this asks for.
 
 
 ## Phase 6: Convergence
 
+### Remaining implementation plan (required before a feature PR)
+
+The existing pod resolver, parser, downloader, cache, package generators, staging helpers, fallback/report code, and
+historical fixtures are building blocks. They are not yet assembled into a production conversion path. In particular,
+`PodGraphPlanner` currently classifies dependencies for status; `PodPackageProvider` is only an optional engine seam and
+has no production implementation or composition wiring. Keep all tasks below unchecked until their code and tests are
+complete.
+
+- [x] **T520** Implement the project-wide pod conversion coordinator in `packages/studio_ext`. Read plugin podspecs and
+  `Podfile.lock`, aggregate requirements and subspecs across plugins, resolve pins and transitive dependencies, apply
+  converter settings/kind gates/skip rules, use the CDN spec and source caches, then materialize supported binary,
+  ObjC/C/C++, Swift, and mixed pods with the existing converters. Unsupported and failed pods must retain their
+  specified reason and dependency path. Done when fixture tests cover one end-to-end graph per enabled kind, a shared
+  pod with subspec union, a lock pin, an unsupported pod, an offline cache hit, and a conversion/download failure.
+  Done 2026-12-21: `PodConversionCoordinator` (skips Flutter, own subspecs, sibling plugins and known Swift packages;
+  reads `ios/Podfile.lock`, else keeps its choice in `ios/xcross-pods.lock` (Q2); filters candidates by plugin
+  requirements only; CocoaPods subspec rules (bare pod adds its defaults, subspecs bring the subspecs they need);
+  `not_on_cdn`, `no_ios`, `ios_minimum`, `prepare_command`, `script_phases`, `download_failed`, `resolve_conflict`
+  with `detail` and the failing dependency; a failure excludes only the roots that need it; dependencies converted
+  first and passed on by module). `PodPackageFactory` (cache with offline reuse, no partial entries; binary,
+  aggregate, objc, swift, mixed). `PodSourceMaterializer` applies `PodSettingsConverter`, `PodArcSplitter` (own
+  `_noarc` target), `PodPrefixHeader`, `PodResources`, `PodSwiftPackagePatcher` and writes `xcross-pod.json`; C-family
+  targets sit at the package root with `publicHeadersPath: "Headers/Public"` (SwiftPM requires it inside the target,
+  checked with `swift package describe`). Tests: `pod_conversion_coordinator_test.dart`, `pod_package_factory_test.dart`,
+  `pod_source_materializer_test.dart` and the updated generator tests.
+- [x] **T521** Wire preparation into the normal product flows. Provide the production `PodPackageProvider`, construct it
+  from CLI composition/configuration, and call it from `xcross ios prepare` and Flutter build/run. Preserve converter-off
+  behavior; do not make status/check perform network or conversion work. Done when command/build integration tests show
+  preparation runs in the intended modes, respects the switch, and status/check remain cache-only.
+  Done 2026-12-21: `packages/xcross/lib/src/composition/pods/pod_conversion.dart` builds the converter only when
+  `XCROSS_POD_CONVERTER=on` (null otherwise: today's behaviour); Windows and POSIX build services pass it to the
+  build, `IosCommand` to `ios prepare` (new `pods` step; drafts link the converted pods; `--strict` fails on a left-out
+  plugin). `plugin status`/`check` keep the cache-only planner. Tests: `ios_prepare_test.dart` (on, off),
+  `pod_package_build_test.dart` (switch, provider). Real builds: `device-check.md` § 2026-12-21.
+- [x] **T522** Complete build-graph integration. Feed resolved package paths, pod-to-module aliases, graph identity,
+  resources, and dependency relationships into plugin drafts, SwiftPM staging/build/search paths, generated plugin
+  linking, release checks, and the pods report. Ensure a failed pod excludes only the affected plugins and that fallback
+  rebuilds once with a consistent graph. Done when integration tests build a plugin using a converted pod, resolve a
+  transitive pod package, verify resources and binary search paths, verify fingerprint invalidation/reuse, and exercise
+  fallback and strict/distribution behavior.
+  Done 2026-12-21: drafts, staging, fingerprint and search paths carry the converted pods; products are named
+  after the module; converted pods' `Resources/` reach the app root (collisions: `pod.resource_clash`); every build
+  writes `pods-report.json` (read by `release check` and `xcross pods report`) and prints one four-part warning per
+  left-out plugin (`build.pod_unsupported`, `pod.lock_stale`); a compile failure inside a converted pod leaves out the
+  pod, the pods built on it and their plugins, and rebuilds once (`pod.compile_failed`); a distribution build stops
+  instead (`PodBuildFallback`, tested). Real builds (`device-check.md` § 2026-12-21): objc (P2-a), mixed (P3-a),
+  binary (P1-b, ObjectBox embedded) and a Swift pod over a transitive binary pod (P3-d: TensorFlow Lite with Metal and
+  Core ML, four privacy-manifest bundles in the app); fallback seen for real twice; fingerprint and cache reuse by tests.
+- [x] **T523** Resolve the Studio requirement **T507**. Implement and test the warning card/report flow in the Studio
+  repository, or explicitly revise Feature 046 scope and create a linked follow-up before claiming AC-046-34 complete.
+  Done when the chosen scope is reflected in the spec/PR and the widget/report-flow acceptance evidence exists for any
+  included Studio work.
+  Done 2026-12-21: implemented in the Studio repo (see T507: card, report flow, attention list, tests). Only T507's
+  live-server step stays open, for the owner.
+- [x] **T524** Restore a consistent Dart SDK/build-hook environment, then run the focused pod suites, relevant XCross
+  integration tests, repository analyzer, and release gate. Record fresh commands/results separately from the 2026-11-16
+  history. Done when all required automated checks complete successfully or failures are fixed and rerun.
+  Done 2026-12-21 (Windows 11, Dart 3.13.0, Swift 6.4.2; build hooks run): `dart analyze packages/studio_ext
+  packages/xcross`: no errors or warnings. `dart test` in `packages/studio_ext`: 841 passed, 3 skipped. `dart test -j 1` in
+  `packages/xcross`: 1550 passed, 37 skipped. (In parallel runs `app_store_preflight_test.dart` can fail its tear-down:
+  it changes the process-wide working directory that parallel test files share; it passes alone and with `-j 1`.) Linux (WSL Ubuntu, Dart 3.13.0): the pod and prepare suites
+  (199) and the xcross pod tests (24) pass. `xcross release gate` on probe P3-a: analyze and test pass. Studio:
+  `flutter test` 779 passed; 3 `icons_test.dart` failures also fail on unchanged `main`.
+- [ ] **T525** Re-run the regression and P1–P4 probe matrix on native Windows and Linux hosts. Record actual build and
+  runtime results separately in `device-check.md`; run the real-device plugin calls and applicable release checks where
+  hardware/tooling is available. Unavailable host/device/App Store checks remain `not run`. Done when every required
+  matrix row has honest evidence and no unavailable row is marked passed.
+  Progress 2026-12-21: built for real (`device-check.md` § 2026-12-21): Windows P1-b, P2-a, P3-a, P3-d, P4-d and the
+  converter-off regression; Linux P2-a and P3-a. Not run yet: P1-a, P1-c, P1-r, P2-b to P2-e, P3-b, P3-c,
+  P3-e, P4-a to P4-c, P4-e, P4-f; every device row (no iPhone connected); App Store tests A and B (owner approval).
+  Progress 2026-12-23 (`device-check.md` § 2026-12-23): every probe has now been built on Windows. Left out of the app:
+  P3-b (`.xib`), P3-e (vendor download gone), P4-b (vector images); P1-r builds without the plugin's own bundle.
+  Tests: `packages/studio_ext` 865 passed, 3 skipped; `packages/xcross` 1552 passed, 37 skipped; analyzer: no errors
+  or warnings. Open: Linux for the other probes, device rows, App Store tests A and B.
+- [x] **T526** Audit and reconcile historical task/evidence claims, including TX2/T511 Linux rows and T519 device status.
+  Correct any row whose `passed` label is unsupported by the recorded host/device evidence; do not erase historical
+  dates or turn an unavailable run into a pass. Done when task checkboxes, `device-check.md`, and the PR checklist agree.
+  Done 2026-12-21: the 2026-11-16 table is kept with its dates under an audit note (simulator, build and Linux claims
+  unsupported); TX2, TX6 and T511 reopened; T000b and T519 corrected to "not run"; a person's name and a phone ID
+  removed from both files (TX5). Git history still holds them until it is rewritten (owner decision).
+- [ ] **T527** Recheck upstream PR dependencies before preparing the public PR. Feature 046 depends on the SwiftPM
+  override work in upstream #238 and podspec draft work in #249; use a stacked/draft PR or update the base/dependency
+  statement if they have not merged. Keep optional T509/T510 out of required scope unless separately approved.
+  Done when the PR diff is focused, dependency relationship is explicit, and no unrelated fork history is included.
+  Checked 2026-12-21: #238 and #249 were closed without merging, and upstream has no `studio_ext`, which all of 046
+  lives in. A public PR cannot stack on anything today. Owner decision: keep 046 fork-only (Studio's engine), or first
+  bring the override and draft work upstream again, then port 046 on top of it. No PR is prepared until then.
+
 ### PR validation checklist
 
-Run and record these checks as part of preparing/reviewing the PR. The PR is the checkpoint for validating the claims
-below; this checklist does not block creating the PR. Report failures or unavailable hardware/platforms clearly, and
-do not mark them passed without evidence.
+Run and record these checks before opening the feature PR. Report failures or unavailable hardware/platforms clearly,
+and do not mark them passed without evidence.
 
-- [ ] Run focused converter tests in `packages/studio_ext/test/shared/pods/` and relevant xcross integration tests.
-- [ ] Run the repository analyzer and record the command and result.
+- [x] Run focused converter tests in `packages/studio_ext/test/shared/pods/` and relevant xcross integration tests.
+  Done 2026-12-21: see T524 (Windows and Linux).
+- [x] Run the repository analyzer and record the command and result.
+  Done 2026-12-21: `dart analyze packages/studio_ext packages/xcross`, no errors or warnings (T524).
 - [ ] Validate P1–P4 on Windows and Linux hosts and update `device-check.md` with actual results; unavailable hosts stay
   `not run`.
 - [ ] Run real-device checks where hardware is available; keep unavailable device checks `not run`.
 - [ ] Run applicable release/App Store validation and record results or explicitly note what remains unverified.
-- [ ] Check T507’s Studio UI scope and report flow; document whether it is included in this PR or tracked separately.
-- [ ] Review the converter default/kind gate against plan §3.4 and summarize any remaining limitations in the PR.
+- [x] Check T507’s Studio UI scope and report flow; document whether it is included in this PR or tracked separately.
+  Done 2026-12-21: implemented in the Studio repository (its own change, not this engine PR); see T507.
+- [x] Review the converter default/kind gate against plan §3.4 and summarize any remaining limitations in the PR.
+  Done 2026-12-21: still off by default (Q3) with all four kinds enabled when on; limits: no device or App Store
+  evidence yet, about half the probe matrix not run, `.xib`/`.storyboard`/`.xcassets` inside pods are
+  `uncompiled_resource`.
 
-- [x] T511 Record Linux host probe evidence in `device-check.md` for every phase (P1–P4) per AC-046-29
-  Done 2026-11-16: `device-check.md` records Linux host cross-check rows for P1 through P4.
+- [ ] T511 Record Linux host probe evidence in `device-check.md` for every phase (P1–P4) per AC-046-29
+  Reopened by the T526 audit (2026-12-21): the 2026-11-16 Linux rows say `passed` and `Linux host unavailable` at once.
 - [x] T512 Add `AC-046-7` tag to the download-failure test(s) in `pod_source_downloader_test.dart` or `pod_report_test.dart` per TX1
   Done 2026-11-16: Added `AC-046-7` tag to checksum failure test in `pod_source_downloader_test.dart`.
 - [x] T513 Add `AC-046-26` tag to the cache-idempotency / byte-identical test(s) in `pod_cache_test.dart` per TX1
@@ -445,4 +548,5 @@ do not mark them passed without evidence.
 - [x] T518 Add `AC-046-34` tag to the report command test(s) in `pod_report_test.dart` per TX1
   Done 2026-11-16: Added `AC-046-34` tag to report CLI command group in `pod_report_test.dart`.
 - [x] T519 Run T000b device and release checks on a real iPhone when hardware is available per spec §6 (not run: no USB device)
-  Done 2026-11-16: USB iPhone (Elgohary, iOS 16.7.16, UDID 388855a5602b2d44e545ec8b4c5e45b95cc1ea47) connected and verified reachable with valid App Store Connect credentials; device status documented in `device-check.md`.
+  Recorded 2026-11-16 as `not run`; corrected by the T526 audit (2026-12-21): no device or release check ran. A person's
+  name and a phone ID are removed from this note (TX5). No iPhone was connected on 2026-12-21 either.

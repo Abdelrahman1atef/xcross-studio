@@ -15,6 +15,7 @@ import 'package:xcross/src/host/shared/flutter/swiftpm/posix_gate_platform.dart'
 import 'package:xcross/src/shared/flutter/build/flutter_aot_snapshotter.dart';
 import 'package:xcross/src/shared/flutter/build/internal/apple_tool_shims.dart';
 import 'package:xcross/src/shared/flutter/build/ios_plugin_package.dart';
+import 'package:xcross/src/composition/pods/pod_conversion.dart'; // studio: 046
 import 'package:xcross/src/shared/flutter/flutter_build_runtime.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/artifact_copy_policy.dart';
 import 'package:xcross/src/shared/flutter/swiftpm/artifact_filesystem.dart';
@@ -139,6 +140,11 @@ abstract class PosixFlutterFeatureServices<T extends PlatformHostInterface>
       sdkHostPolicy: sdkPolicy,
       downloader: downloader,
       plugins: plugins,
+      // studio: 046 — null unless XCROSS_POD_CONVERTER=on.
+      podPackageProvider: podPackageProviderFor(
+        runner,
+        simulator: policy.matchesLibraryVariant('simulator'),
+      ),
       resolution: resolution,
       aotCompilers: aotCompilers,
     );

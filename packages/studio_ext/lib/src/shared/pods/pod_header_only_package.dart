@@ -21,6 +21,7 @@ final class PodHeaderOnlyPackage {
     required String module,
     required String iosDeploymentTarget,
     List<String> dependencies = const [],
+    Map<String, String> dependencyModules = const {},
     String? customModuleMap,
   }) {
     // 1. Create Sources/<Module>/placeholder.c
@@ -32,6 +33,11 @@ final class PodHeaderOnlyPackage {
     placeholder.writeAsStringSync(
       '// Placeholder for header-only pod $module\n',
     );
+    // SwiftPM refuses a declared publicHeadersPath that does not exist; an
+    // aggregate pod with no headers of its own has none.
+    directoryFactory(
+      p.join(packageDir.path, 'Headers', 'Public'),
+    ).createSync(recursive: true);
 
     // 2. Build Package.swift
     final manifestBuffer = StringBuffer();
@@ -46,7 +52,7 @@ final class PodHeaderOnlyPackage {
     manifestBuffer.writeln('    platforms: [.iOS("$iosDeploymentTarget")],');
     manifestBuffer.writeln('    products: [');
     manifestBuffer.writeln(
-      '        .library(name: "$pkgName", targets: ["$module"]),',
+      '        .library(name: "$module", targets: ["$module"]),',
     );
     manifestBuffer.writeln('    ],');
 
@@ -66,8 +72,9 @@ final class PodHeaderOnlyPackage {
     if (dependencies.isNotEmpty) {
       manifestBuffer.writeln('            dependencies: [');
       for (final dep in dependencies) {
+        final product = dependencyModules[dep] ?? dep;
         manifestBuffer.writeln(
-          '                .product(name: "pod-$dep", package: "pod-$dep"),',
+          '                .product(name: "$product", package: "pod-$dep"),',
         );
       }
       manifestBuffer.writeln('            ],');

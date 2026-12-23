@@ -36,7 +36,8 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
   /// `SwiftPmBuildPlan.noImplicitModuleLockArguments`), so parallel frontends
   /// build the same SDK module at once. On Windows the losing frontend then
   /// either cannot replace the `.pcm` the winner holds open ("unable to open
-  /// output file ... operation not permitted") or sees the module twice under
+  /// output file ... operation not permitted", or "... a file with a
+  /// user-mapped section open": flutter_braintree, 2026-12-23) or sees the module twice under
   /// the same path ("module 'UIKit' is defined in both X and X"). Both were
   /// seen on windows-2022 and windows-11-arm and pass on a re-run.
   ///
@@ -51,7 +52,9 @@ final class WindowsSwiftPmBuildExecution<T extends PlatformHostInterface>
     if (text.contains('and was killed')) return false;
     final lostOutput = RegExp(
       r"unable to open output file '[^']*\.pcm': "
-      "'(?:operation not permitted|permission denied)",
+      "'(?:operation not permitted|permission denied|"
+      'the requested operation cannot be performed on a file with a '
+      'user-mapped section open)',
     );
     final duplicated = RegExp(
       r"is defined in both '[^']*\.pcm' and '[^']*\.pcm'",

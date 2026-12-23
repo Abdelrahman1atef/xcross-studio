@@ -28,6 +28,7 @@ import 'package:studio_ext/shared/plugins/readiness/pub_dev_client.dart'; // stu
 import 'package:studio_ext/shared/plugins/readiness/plugin_upgrade_command.dart'; // studio: 052
 import 'package:studio_ext/shared/pods/pod_converter_config.dart'; // studio: 046
 import 'package:studio_ext/shared/pods/pod_graph_planner.dart'; // studio: 046
+import 'package:xcross/src/composition/pods/pod_conversion.dart'; // studio: 046
 import 'package:studio_ext/shared/pods/pods_cdn.dart'; // studio: 046
 import 'package:studio_ext/shared/pods/pods_command.dart'; // studio: 046
 import 'package:studio_ext/shared/privacy/privacy_command.dart'; // studio: privacy
@@ -264,6 +265,12 @@ abstract final class XcrossCli {
         currentDirectory: () => runtime.host.paths.context.current,
         write: runtime.log.output.write,
         environment: runtime.runner.effectiveEnvironment,
+        // studio: 046 — null unless XCROSS_POD_CONVERTER=on.
+        pods: podConversionFromEnvironment(
+          environment: runtime.runner.effectiveEnvironment,
+          cacheRoot: runtime.host.paths.cacheRoot,
+          fileSystem: runtime.host.fileSystem,
+        ),
         pubGet: (projectRoot) async {
           final flutter = runtime.host.paths.context.join(
             await physical.flutterRuntime.resolveFlutterRoot(

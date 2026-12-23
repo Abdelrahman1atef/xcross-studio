@@ -32,11 +32,18 @@ final class SwiftPmSharedSearchPaths<T extends PlatformHostInterface> {
   static const int _maxDepth = 4;
 
   /// `-Xcc`/`-Xswiftc` header and framework search flags for every
-  /// xcframework of the resolved graph under [scratchPath].
-  List<String> arguments(String scratchPath) {
+  /// xcframework of the resolved graph under [scratchPath] and explicit
+  /// package roots (for example, converted CocoaPods packages).
+  List<String> arguments(
+    String scratchPath, {
+    Iterable<String> packageDirectories = const [],
+  }) {
     final includes = <String>{};
     final frameworks = <String>{};
-    for (final xcframework in xcframeworks(scratchPath)) {
+    for (final xcframework in xcframeworks(
+      scratchPath,
+      packageDirectories: packageDirectories,
+    )) {
       for (final library in _libraries(xcframework)) {
         final slice = p.join(xcframework, library.identifier);
         final headers = library.headersPath;
@@ -72,7 +79,10 @@ final class SwiftPmSharedSearchPaths<T extends PlatformHostInterface> {
   /// Every `*.xcframework` directory under `checkouts/` and `artifacts/`,
   /// without descending into one.
   @visibleForTesting
-  List<String> xcframeworks(String scratchPath) {
+  List<String> xcframeworks(
+    String scratchPath, {
+    Iterable<String> packageDirectories = const [],
+  }) {
     final found = <String>[];
     void walk(Directory directory, int depth) {
       final List<FileSystemEntity> children;
@@ -93,10 +103,13 @@ final class SwiftPmSharedSearchPaths<T extends PlatformHostInterface> {
       }
     }
 
-    // studio: 046 — also scan Packages/pod-* for converted pods' xcframeworks
-    for (final root in ['checkouts', 'artifacts', 'Packages']) {
+    for (final root in ['checkouts', 'artifacts']) {
       final directory = fileSystem.directory(p.join(scratchPath, root));
       if (directory.existsSync()) walk(directory, 1);
+    }
+    for (final path in packageDirectories) {
+      final directory = fileSystem.directory(path);
+      if (directory.existsSync()) walk(directory, 0);
     }
     return found..sort();
   }

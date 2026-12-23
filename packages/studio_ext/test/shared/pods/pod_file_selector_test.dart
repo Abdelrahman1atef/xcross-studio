@@ -188,6 +188,23 @@ void main() {
       expect(selection.headers, unorderedEquals(['Classes/Active.h']));
     });
 
+    test('AC-046-13 braces around one extension match it (Braintree)', () {
+      final result = selector.selectFiles(
+        allRelativePaths: ['Sources/A/B.swift', 'Sources/A/B.h'],
+        sourceFilesPatterns: ['Sources/A/**/*.{swift}'],
+      );
+      expect(result.sources, {'Sources/A/B.swift'});
+      expect(result.headers, isEmpty);
+    });
+
+    test('AC-046-13 `**` inside a folder name matches like `*`', () {
+      final selection = selector.selectFiles(
+        allRelativePaths: ['Pod/Source/A.swift', 'Pod/Source/deep/B.swift'],
+        sourceFilesPatterns: ['Pod/Source**/*.{h,m,swift}'],
+      );
+      expect(selection.sources, {'Pod/Source/A.swift'});
+    });
+
     test(
       'throws PodFileSelectionException when source_files matches nothing',
       () {

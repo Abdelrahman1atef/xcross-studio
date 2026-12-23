@@ -34,7 +34,12 @@ final class PluginAutoDraft {
 
   /// Drafts what it can of [plugins]. Returns the names of plugins it could
   /// not draft, which it has already warned about.
-  Set<String> draftMissing(List<IosPlugin> plugins) {
+  Set<String> draftMissing(
+    List<IosPlugin> plugins, {
+    Map<String, String> convertedPods = const {},
+    // studio: 046 — plugins a pod warning already explained (plan §12.1).
+    Set<String> reported = const {},
+  }) {
     if (environment[switchName] == 'off') return const {};
     final writer = PluginDraftWriter(ProjectPlugins(fileSystem, paths));
     final undraftable = <String>{};
@@ -65,11 +70,15 @@ final class PluginAutoDraft {
     final unknownByName = writer.unknownPodsInProject(
       targets,
       included: included,
+      convertedPods: convertedPods,
     );
     for (final target in targets) {
-      final unknown = unknownByName[target.name] ?? writer.unknownPods(target);
+      final unknown =
+          unknownByName[target.name] ??
+          writer.unknownPods(target, convertedPods: convertedPods);
       if (unknown.isNotEmpty) {
         undraftable.add(target.name);
+        if (reported.contains(target.name)) continue;
         warnings.warn(
           XcrossCodes.buildPluginUnknownPods,
           subject: target.name,
@@ -83,6 +92,7 @@ final class PluginAutoDraft {
       final written = writer.write(
         target,
         base: paths.join(projectRoot, 'xcross_overrides'),
+        convertedPods: convertedPods,
         siblingPlugins: {
           ...included,
           for (final MapEntry(:key, :value) in unknownByName.entries)

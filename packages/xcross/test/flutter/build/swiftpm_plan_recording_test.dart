@@ -121,7 +121,16 @@ void _moduleCacheRaceTests() {
       '\nStack dump:\nException Code: 0xC0000005';
 
   test('recognizes the Clang module cache races seen on Windows', () {
-    for (final error in [lostOutput, duplicated, crashedBuildingModule]) {
+    const mappedOutput =
+        r"error: unable to open output file 'C:\out\ModuleCache\std.pcm': "
+        "'The requested operation cannot be performed on a file with a "
+        "user-mapped section open.'";
+    for (final error in [
+      lostOutput,
+      mappedOutput,
+      duplicated,
+      crashedBuildingModule,
+    ]) {
       expect(
         WindowsSwiftPmBuildExecution.isModuleCacheRace(error),
         isTrue,

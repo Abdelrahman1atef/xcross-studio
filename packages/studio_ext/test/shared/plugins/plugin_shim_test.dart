@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:studio_ext/shared/plugins/plugin_command.dart';
 import 'package:studio_ext/src/shared/plugins/package_swift_draft.dart';
 import 'package:studio_ext/src/shared/plugins/podspec.dart';
+import 'package:studio_ext/src/shared/pods/pod_patcher.dart';
 import 'package:test/test.dart';
 
 import '../../support/test_file_system.dart';
@@ -48,6 +49,33 @@ end
 ''';
 
 void main() {
+  test('AC-046-7 a draft keeps the macros its podspec sets', () {
+    final spec = Podspec.parse('''
+Pod::Spec.new do |s|
+  s.name = 'blue'
+  s.source_files = 'Classes/**/*'
+  s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'VALID_ARCHS[sdk=iphonesimulator*]' => 'x86_64', 'GCC_PREPROCESSOR_DEFINITIONS' => '\$(inherited) USE_FRAMEWORKS=1 PLAIN', }
+end
+''');
+    expect(spec.defines, {'USE_FRAMEWORKS': '1', 'PLAIN': null});
+
+    final manifest = draftPackageSwift(
+      plugin: 'blue',
+      spec: spec,
+      files: ['Classes/Blue.h', 'Classes/Blue.m'],
+    ).text;
+    expect(manifest, contains('.define("USE_FRAMEWORKS", to: "1")'));
+    expect(manifest, contains('.define("PLAIN")'));
+
+    // Other targets read the plugin's headers without those flags.
+    expect(
+      patchHeaderDefines('#if USE_FRAMEWORKS\n#endif\n', spec.defines),
+      '#ifndef USE_FRAMEWORKS\n#define USE_FRAMEWORKS 1\n#endif\n'
+      '#if USE_FRAMEWORKS\n#endif\n',
+    );
+    expect(patchHeaderDefines('@class Blue;\n', spec.defines), isNull);
+  });
+
   test('AC-046-23 converted pod draft carries marker and local package', () {
     final draft = draftPackageSwift(
       plugin: 'example',
@@ -72,6 +100,19 @@ end
       contains('.product(name: "ObjectBox", package: "pod-ObjectBox")'),
     );
     expect(draft.text, isNot(contains("TODO: pod 'ObjectBox")));
+  });
+  test("AC-046-8 a plugin's Swift code sees a mixed pod's Swift half", () {
+    expect(
+      patchSwiftHalfImports('import UIKit\nimport Braintree\nlet a = 1\n', [
+        'Braintree',
+      ]),
+      'import UIKit\nimport Braintree\n#if canImport(Braintree_swift)\n'
+      'import Braintree_swift\n#endif\nlet a = 1\n',
+    );
+    expect(
+      patchSwiftHalfImports('import BraintreeDropIn\n', ['Braintree']),
+      isNull,
+    );
   });
   test('AC-046-27 sibling plugin dependency links by relative path', () {
     final draft = draftPackageSwift(
@@ -100,6 +141,13 @@ end
       ),
     );
     expect(draft.text, isNot(contains("TODO: pod 'google_mlkit_commons")));
+    expect(
+      patchFlatHeaderImports(
+        '#import <google_mlkit_commons/GoogleMlKitCommonsPlugin.h>\n',
+        draft.flatHeaderModules,
+      ),
+      '@import google_mlkit_commons;\n',
+    );
   });
   group('AC-006-8 podspec parsing', () {
     test('declarative forms are read; macOS lines and comments ignored', () {
@@ -158,6 +206,21 @@ end
         expect(spec.dependencies.last.requirement, '~> 23.0');
       },
     );
+
+    test('AC-046-4 a requirement kept in a variable is read', () {
+      final spec = Podspec.parse("""
+stripe_version = '~> 23.30.0'
+Pod::Spec.new do |s|
+  s.name = 'stripe_ios'
+  s.dependency 'Stripe', stripe_version
+  s.dependency 'StripeCore', unknown_version
+end
+""");
+      expect(
+        [for (final pod in spec.dependencies) (pod.name, pod.requirement)],
+        [('Stripe', '~> 23.30.0'), ('StripeCore', null)],
+      );
+    });
 
     test('CocoaPods requirements map to SwiftPM requirements', () {
       expect(swiftRequirement('~> 8.4'), '.upToNextMajor(from: "8.4.0")');
@@ -474,6 +537,51 @@ end
 
     // Older versions of plugins that now ship Package.swift: the pods map to
     // what the plugins' own Package.swift uses.
+    test('AC-046-13 files of a requires_arc = false subspec build in their own '
+        'target without ARC (flutter_blue)', () {
+      final spec = Podspec.parse('''
+Pod::Spec.new do |s|
+  s.name = 'blue'
+  s.source_files = 'Classes/**/*', 'gen/**/*'
+  s.public_header_files = 'Classes/**/*.h', 'gen/**/*.h'
+  s.subspec "Protos" do |ss|
+    ss.source_files = "gen/*.pbobjc.{h,m}"
+    ss.requires_arc = false
+  end
+end
+''');
+      final draft = draftPackageSwift(
+        plugin: 'blue',
+        spec: spec,
+        files: const [
+          'Classes/BluePlugin.h',
+          'Classes/BluePlugin.m',
+          'gen/Blue.pbobjc.h',
+          'gen/Blue.pbobjc.m',
+        ],
+      );
+      final [_, noArc, main] = draft.text.split('        .target(');
+      expect(noArc, contains('name: "blue_noarc"'));
+      expect(noArc, contains('"gen/Blue.pbobjc.m"'));
+      expect(noArc, contains('.unsafeFlags(["-fno-objc-arc"])'));
+      expect(noArc, contains('publicHeadersPath: "blue_noarc"'));
+      expect(draft.generatedFiles.keys, contains('blue_noarc/blue_noarc.h'));
+      expect(main, contains('name: "blue"'));
+      expect(main, contains('"blue_noarc"'));
+      expect(main, isNot(contains('-fno-objc-arc')));
+
+      final whole = draftPackageSwift(
+        plugin: 'old',
+        spec: Podspec.parse(
+          "Pod::Spec.new do |s|\n  s.source_files = 'Classes/**/*'\n"
+          '  s.requires_arc = false\nend\n',
+        ),
+        files: const ['Classes/Old.h', 'Classes/Old.m'],
+      );
+      expect(whole.text, contains('.unsafeFlags(["-fno-objc-arc"])'));
+      expect(whole.text, isNot(contains('_noarc')));
+    });
+
     test("SDK pods of older plugin versions map like the plugins' own "
         'Package.swift', () {
       String draftFor(List<String> pods) => draftPackageSwift(

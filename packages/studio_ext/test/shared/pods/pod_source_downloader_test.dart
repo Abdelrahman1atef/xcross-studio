@@ -74,6 +74,49 @@ void main() {
     expect(progress.last, zip.length);
   });
 
+  test('AC-046-520 fetches HTTP sources from podspec JSON', () async {
+    final destination = Directory('${root.path}/spec-source');
+    await downloader.fetchFromSpec({
+      'source': {
+        'http': 'http://127.0.0.1:${server.port}/archive.zip',
+        'type': 'zip',
+        'flatten': true,
+        'sha256': sha256.convert(zip).toString(),
+      },
+    }, destination);
+    expect(
+      File('${destination.path}/Sources/A.m').readAsStringSync(),
+      'source',
+    );
+  });
+
+  test('AC-046-6 a tarball flattens its one root folder unless the spec says '
+      'not, as CocoaPods does; a zip does not', () async {
+    zip = const GZipEncoder().encode(
+      TarEncoder().encode(
+        Archive()..addFile(
+          ArchiveFile.string('TensorFlowLiteC-2.17.0/Frameworks/C.h', 'c'),
+        ),
+      ),
+    );
+    final tarball = Directory('${root.path}/tarball');
+    await downloader.fetchFromSpec({
+      'source': {
+        'http': 'http://127.0.0.1:${server.port}/TensorFlowLiteC.tar.gz',
+      },
+    }, tarball);
+    expect(File('${tarball.path}/Frameworks/C.h').existsSync(), isTrue);
+
+    zip = ZipEncoder().encode(
+      Archive()..addFile(ArchiveFile.string('repo/Sources/A.m', 'source')),
+    );
+    final zipped = Directory('${root.path}/zipped');
+    await downloader.fetchFromSpec({
+      'source': {'http': 'http://127.0.0.1:${server.port}/archive.zip'},
+    }, zipped);
+    expect(File('${zipped.path}/repo/Sources/A.m').existsSync(), isTrue);
+  });
+
   test('AC-046-6 sends download bytes through NDJSON build events', () async {
     final bytes = <int>[];
     final events = NdjsonEvents.fromEnvironment(const {
@@ -194,7 +237,8 @@ void main() {
       ),
       directoryFactory: Directory.new,
       gitRunner: (arguments, _) async {
-        commands.add(arguments);
+        expect(arguments.take(4), PodSourceDownloader.exactBytes);
+        commands.add(arguments.sublist(4));
         return const PodGitResult(0, '');
       },
     );
@@ -226,7 +270,8 @@ void main() {
       ),
       directoryFactory: Directory.new,
       gitRunner: (arguments, _) async {
-        commands.add(arguments);
+        expect(arguments.take(4), PodSourceDownloader.exactBytes);
+        commands.add(arguments.sublist(4));
         return const PodGitResult(0, '');
       },
     );
@@ -257,11 +302,12 @@ void main() {
       ),
       directoryFactory: Directory.new,
       gitRunner: (arguments, _) async {
-        commands.add(arguments);
+        expect(arguments.take(4), PodSourceDownloader.exactBytes);
+        commands.add(arguments.sublist(4));
         return PodGitResult(
           0,
           '',
-          arguments.first == 'ls-remote' ? '$commit\trefs/heads/main' : '',
+          arguments[4] == 'ls-remote' ? '$commit\trefs/heads/main' : '',
         );
       },
     );
@@ -299,7 +345,8 @@ void main() {
       ),
       directoryFactory: Directory.new,
       gitRunner: (arguments, _) async {
-        commands.add(arguments.first);
+        expect(arguments.take(4), PodSourceDownloader.exactBytes);
+        commands.add(arguments[4]);
         return const PodGitResult(0, '');
       },
     );
@@ -336,7 +383,8 @@ void main() {
       ),
       directoryFactory: Directory.new,
       gitRunner: (arguments, _) async {
-        commands.add(arguments.first);
+        expect(arguments.take(4), PodSourceDownloader.exactBytes);
+        commands.add(arguments[4]);
         return const PodGitResult(0, '');
       },
     );

@@ -123,10 +123,10 @@ void main() {
         p.join(pkgDir.path, 'Headers', 'Public', 'module.modulemap'),
       );
       expect(moduleMap.existsSync(), isTrue);
-      expect(
-        moduleMap.readAsStringSync(),
-        contains('framework module FBLPromises'),
-      );
+      expect(moduleMap.readAsStringSync(), contains('module FBLPromises {'));
+      // A real build: clang looks for a framework module's umbrella header
+      // in .framework/Headers, which this tree is not.
+      expect(moduleMap.readAsStringSync(), isNot(contains('framework')));
     });
 
     test(
@@ -229,7 +229,11 @@ void main() {
         p.join(pkgDir.path, 'Headers', 'Public', 'module.modulemap'),
       );
       expect(mapFile.existsSync(), isTrue);
-      expect(mapFile.readAsStringSync(), customMap);
+      // Plan §8.5 item 6: header names point into <Module>/, where they are.
+      expect(
+        mapFile.readAsStringSync(),
+        'module GoogleMLKit { header "GoogleMLKit/MLKit.h" export * }',
+      );
       // Ensure synthetic umbrella header was not generated
       expect(
         File(
@@ -288,5 +292,15 @@ void main() {
       expect(pubHeader.existsSync(), isTrue);
       expect(pubHeader.readAsStringSync(), '// shared content');
     });
+  });
+
+  test('AC-046-520 a pod module map is made a plain module with paths', () {
+    expect(
+      PodSourceLayout.rewriteModuleMap(
+        'framework module Kit {\n  umbrella header \"Kit.h\"\n  header \"Sub/A.h\"\n}',
+        'KitCore',
+      ),
+      'module Kit {\n  umbrella header \"KitCore/Kit.h\"\n  header \"Sub/A.h\"\n}',
+    );
   });
 }

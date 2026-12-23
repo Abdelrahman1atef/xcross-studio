@@ -6,6 +6,7 @@ import 'package:studio_ext/shared/pods/pods_cdn.dart';
 import 'package:studio_ext/src/shared/plugins/package_swift_draft.dart';
 import 'package:studio_ext/src/shared/plugins/podspec.dart';
 import 'package:studio_ext/src/shared/pods/pod_consumer.dart';
+import 'package:studio_ext/src/shared/pods/pod_kind.dart';
 import 'package:studio_ext/src/shared/pods/pod_version.dart';
 
 final class PlannedPod {
@@ -237,7 +238,7 @@ final class PodGraphPlanner {
         json,
         selected: selected == null ? null : [selected],
       );
-      final kind = _kind(consumer.attributes);
+      final kind = podKindOf(consumer.attributes);
       return PlannedPod(
         name: name,
         version: version,
@@ -252,20 +253,5 @@ final class PodGraphPlanner {
     } on PodNotOnCdn {
       return _unsupported(name, plugin, 'not_on_cdn');
     }
-  }
-
-  String _kind(Map<String, dynamic> json) {
-    final source = json['source_files']?.toString().toLowerCase() ?? '';
-    final vendored =
-        json['vendored_frameworks'] != null ||
-        json['vendored_libraries'] != null;
-    final swift = source.contains('.swift');
-    final native = RegExp(r'\.(m|mm|c|cc|cpp)\b').hasMatch(source);
-    if (swift && native) return 'mixed';
-    if (swift) return 'swift';
-    if (native) return 'objc';
-    if (vendored) return 'binary';
-    if (source.isNotEmpty) return 'objc';
-    return 'binary';
   }
 }

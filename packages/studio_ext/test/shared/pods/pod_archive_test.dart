@@ -88,6 +88,43 @@ void main() {
     expect(File('${destination.path}/alias.h').readAsStringSync(), 'header');
   });
 
+  test('AC-046-6 copies framework folder links, also link chains', () async {
+    const fw = 'SDK.xcframework/ios-arm64/SDK.framework';
+    final archive = Archive()
+      ..addFile(ArchiveFile.string('$fw/Versions/A/Headers/SDK.h', 'api'))
+      ..addFile(ArchiveFile.string('$fw/Versions/A/SDK', 'binary'))
+      // Headers resolves only after Current does.
+      ..addFile(ArchiveFile.symlink('$fw/Headers', 'Versions/Current/Headers'))
+      ..addFile(ArchiveFile.symlink('$fw/Versions/Current', 'A'))
+      ..addFile(ArchiveFile.symlink('$fw/SDK', 'Versions/Current/SDK'));
+    final destination = Directory('${root.path}/source');
+    await extractor.extract(TarEncoder().encode(archive), 'tar', destination);
+    expect(
+      File('${destination.path}/$fw/Headers/SDK.h').readAsStringSync(),
+      'api',
+    );
+    expect(File('${destination.path}/$fw/SDK').readAsStringSync(), 'binary');
+  });
+
+  test('AC-046-6 skips Mac Catalyst slices', () async {
+    final archive = Archive()
+      ..addFile(ArchiveFile.string('SDK.xcframework/ios-arm64/SDK', 'ios'))
+      ..addFile(
+        ArchiveFile.string(
+          'SDK.xcframework/ios-arm64_x86_64-maccatalyst/SDK',
+          'mac',
+        ),
+      );
+    final destination = Directory('${root.path}/source');
+    await extractor.extract(ZipEncoder().encode(archive), 'zip', destination);
+    expect(
+      Directory(
+        '${destination.path}/SDK.xcframework/ios-arm64_x86_64-maccatalyst',
+      ).existsSync(),
+      isFalse,
+    );
+  });
+
   test('AC-046-6 rejects an outside symlink', () async {
     final archive = Archive()
       ..addFile(ArchiveFile.symlink('alias.h', '../outside'));

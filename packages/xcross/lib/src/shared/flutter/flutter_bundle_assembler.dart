@@ -51,6 +51,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       nativeAssetFrameworks: linked.compiled.nativeAssets.frameworks,
       deploymentTarget: context.deploymentTarget,
       extensions: linked.extensions,
+      podResources: linked.compiled.plugins?.resourceDirectories ?? const [],
     );
   }
 
@@ -64,6 +65,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required List<String> nativeAssetFrameworks,
     required IosDeploymentTarget deploymentTarget,
     required List<BuiltAppExtension> extensions,
+    List<String> podResources = const [],
   }) async {
     // Stage in a temp dir so the destination is only touched once everything
     // is in place.
@@ -85,6 +87,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       nativeAssetFrameworks: nativeAssetFrameworks,
       deploymentTarget: deploymentTarget,
       extensions: extensions,
+      podResources: podResources,
     );
 
     final dest = runtime.host.paths.context.join(
@@ -152,6 +155,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
     required List<String> nativeAssetFrameworks,
     required IosDeploymentTarget deploymentTarget,
     required List<BuiltAppExtension> extensions,
+    List<String> podResources = const [],
   }) async {
     final frameworksDir = runtime.host.paths.context.join(
       bundleDir,
@@ -198,6 +202,7 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
       projectRoot: projectRoot,
       bundleDir: bundleDir,
     );
+    await _copyPodResources(podResources, bundleDir); // studio: 046
     // studio: 004 — compile catalogs + launch storyboard before reporting.
     final assets = await _compileAssetCatalogs(
       bundleDir,
@@ -491,6 +496,48 @@ final class FlutterBundleAssembler<T extends PlatformHostInterface>
         'Embedded ${names.length} SwiftPM resource bundles',
       );
     }
+  }
+
+  // studio: 046 — plan §8.7: a converted pod's `<Key>.bundle` folders and
+  // plain resources go to the app's root, after the app's own files, and
+  // never over a name that is already there.
+  Future<void> _copyPodResources(
+    List<String> directories,
+    String bundleDir,
+  ) async {
+    final fs = runtime.host.fileSystem;
+    final paths = runtime.host.paths.context;
+    var copied = 0;
+    for (final directory in directories) {
+      final root = fs.directory(directory);
+      if (!root.existsSync()) continue;
+      for (final entry in root.listSync()) {
+        final name = paths.basename(entry.path);
+        final target = paths.join(bundleDir, name);
+        if (fs.file(target).existsSync() || fs.directory(target).existsSync()) {
+          runtime.warnings.warn(
+            XcrossCodes.podResourceClash,
+            subject: name,
+            message:
+                'Resource "$name" of a converted pod has the same name as a '
+                'file already in the app; it was left out.',
+          );
+          continue;
+        }
+        // The engine's copier, as for frameworks: it handles the host's
+        // long-path form of these paths.
+        if (fs.directory(entry.path).existsSync()) {
+          await runtime.directoryCopier.copy(entry.path, target);
+        } else {
+          await fs.file(entry.path).copy(target);
+        }
+        copied++;
+      }
+    }
+    runtime.runner.log.logTrace(
+      'Copied $copied converted pod resource(s) from ${directories.length} '
+      'package(s)',
+    );
   }
 
   // studio: 018 — the toolchain identity App Store Connect reads (DT keys)
